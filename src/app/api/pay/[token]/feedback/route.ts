@@ -26,7 +26,7 @@ export async function POST(request: Request, {params}: {params:Promise<{token:st
   if(rating===null) return NextResponse.json({error:"Choose a rating from 1 to 5."},{status:400,headers});
   const comment=(body as {comment?:string}).comment;
   const supabase=createSupabaseAnonymousServerClient();
-  const {data,error}=await supabase.rpc("submit_shared_invoice_feedback",{p_token_hash:createHash("sha256").update(token).digest("hex"),p_rating:rating,p_comment:comment??null});
+  const {data,error}=await supabase.rpc("submit_shared_invoice_feedback",{p_token_hash:createHash("sha256").update(token).digest("hex"),p_rating:rating,p_comment:comment??undefined});
   if(error||!data?.[0]) return NextResponse.json({error:"Feedback could not be saved."},{status:error?.code==="P0002"?404:503,headers});
   return NextResponse.json({feedback:data[0]},{headers});
 }

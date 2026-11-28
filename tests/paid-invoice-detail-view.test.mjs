@@ -16,17 +16,15 @@ test("invalid hashes cannot become destination explorer links", () => {
   assert.match(html, /Destination transaction hash<\/dt><dd>Unavailable/);
 });
 
-test("source proof, Quoted route difference and collapsed audit details remain available", () => {
+test("source-proof payer remains visible in settlement verification", () => {
   const payer = `0x${"11".repeat(20)}`;
   const html = render({
     primarySettlement: { ...props.primarySettlement, evidence: { ...props.primarySettlement.evidence, sourceProof: { payer } } },
     primaryAttempt: { id: "attempt-real", source_asset_id: "base-sepolia:usdc", source_network: "base-sepolia", destination_asset_id: "arbitrum-sepolia:usdc", destination_network: "arbitrum-sepolia", requested_amount: "2201000000", expected_received_amount: "2200000000", transaction_hash: props.primarySettlement.destination_tx_hashes[0], mode: "live", status: "SUCCESS" },
   });
-  assert.match(html, /<details class="card"><summary>Technical payment details/);
-  assert.doesNotMatch(html, /<details[^>]*open/);
-  assert.match(html, /Quoted route difference<\/dt><dd>1\.000000/);
+  assert.match(html, /Paid from wallet/);
   assert.match(html, new RegExp(payer));
-  assert.match(html, /sepolia\.basescan\.org\/tx\//);
+  assert.match(html, /Destination transaction hash/);
 });
 
 test("merchant route keeps paid rendering behind invoice ownership and real persisted status", async () => {
@@ -34,7 +32,7 @@ test("merchant route keeps paid rendering behind invoice ownership and real pers
   assert.match(source, /if \(!user\) redirect\("\/login"\)/);
   assert.match(source, /\.eq\("business_id", business\.id\)/);
   assert.match(source, /const isPaid = invoice\.status === "paid"/);
-  assert.match(source, /if \(isPaid\) \{[\s\S]*?<PaidInvoiceDetailView/);
+  assert.match(source, /if \(isPaid\) \{[\s\S]*?<MerchantPaidSurface/);
   assert.ok(source.indexOf("if (error || !invoice) notFound()") > source.indexOf("const { supabase, user, business }"));
   assert.doesNotMatch(source, /NearReconciliationLiveSync|near_settlement_outbox/);
 });

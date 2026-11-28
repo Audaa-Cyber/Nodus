@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAccount, useSendTransaction, useSwitchChain } from "wagmi";
-import { formatMoney } from "@/lib/invoices";
+import { formatBaseUnits, formatMoney } from "@/lib/invoices";
 import { PayerIcon } from "@/components/payer-design-icons";
 import { paymentProgress } from "./payer-progress";
 import { lockPayerDialogBackground, trapPayerDialogFocus } from "./payer-dialog";
 import { createIdempotencyKey } from "@/lib/idempotency-key";
-import { evmWalletChains, getWalletNetwork } from "@/lib/wallet/networks";
+import { evmWalletChains, getWalletNetwork, shortenHex } from "@/lib/wallet/networks";
 import { getCircleChain } from "@/lib/server/circle";
 import { isMobileWalletBrowser, setWalletConnectSessionDefaultChain } from "@/lib/wallet/rabby-mobile-handoff";
 import { createPublicClient, custom, formatEther, http, parseAbi } from "viem";
@@ -35,23 +35,10 @@ interface LivePaymentFlowProps {
   onPaymentSuccess?: (receipts?: Array<{ receipt_number: string; issued_at: string; [key: string]: unknown }>) => void;
 }
 
-function formatUnits(baseUnits: string, decimals: number): string {
-  const big = BigInt(baseUnits || "0");
-  const divisor = BigInt(10 ** decimals);
-  const integerPart = big / divisor;
-  const remainder = big % divisor;
-  const remainderStr = remainder.toString().padStart(decimals, "0").replace(/0+$/, "");
-  return remainderStr ? `${integerPart}.${remainderStr}` : integerPart.toString();
-}
-
 function usdcToBaseUnits(value: string): string {
   const [whole, fraction = ""] = value.split(".");
   if (!/^\d+$/.test(whole) || !/^\d{0,6}$/.test(fraction)) throw new Error("Invalid Circle USDC amount.");
   return (BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, "0"))).toString();
-}
-
-function shortHash(hash: string): string {
-  return hash.length > 18 ? `${hash.slice(0, 10)}…${hash.slice(-8)}` : hash;
 }
 
 function getRouteDiscoveryErrorMessage(code: unknown): string {
@@ -895,8 +882,8 @@ export function LivePaymentFlow({
           <h2 id="payer-payment-modal-title">{stage === "settled" ? "Payment complete & verified" : recoveryRequired ? `Payment needs review for ${invoiceNumber}` : depositTxHash ? `Settling invoice ${invoiceNumber}` : `Authorize payment for ${invoiceNumber}`}</h2>
           <p>{depositTxHash ? "Keep this window open while the transaction is verified." : "Connecting your wallet does not approve a payment. Confirm transaction requests in your wallet."}</p>
           <ol className="st">{[
-            { title: "USDC ERC-20 allowance", detail: progress.allowanceRequired ? approvalTxHash ? `Approval submitted ${shortHash(approvalTxHash)}` : "Awaiting wallet approval if allowance is required" : "Allowance is not required for a direct USDC transfer" },
-            { title: "Submitting USDC payment", detail: depositTxHash ? `Tx ${shortHash(depositTxHash)}` : selectedRoute?.provider === "circle_direct" ? "Awaiting direct USDC payment authorization" : "Awaiting Circle CCTP burn authorization" },
+            { title: "USDC ERC-20 allowance", detail: progress.allowanceRequired ? approvalTxHash ? `Approval submitted ${shortenHex(approvalTxHash, { prefix: 10, suffix: 8 })}` : "Awaiting wallet approval if allowance is required" : "Allowance is not required for a direct USDC transfer" },
+            { title: "Submitting USDC payment", detail: depositTxHash ? `Tx ${shortenHex(depositTxHash, { prefix: 10, suffix: 8 })}` : selectedRoute?.provider === "circle_direct" ? "Awaiting direct USDC payment authorization" : "Awaiting Circle CCTP burn authorization" },
             { title: "Verifying on-chain settlement and destination receipt", detail: depositTxHash ? `Waiting for block confirmations on ${destinationLabel}` : "Waiting for a submitted payment transaction" },
           ].map((step, index) => <li className={index < progress.current ? "ok" : index === progress.current ? "act" : ""} aria-current={index === progress.current ? "step" : undefined} key={step.title}><span className="mk">{index < progress.current ? <PayerIcon name="check" /> : <span aria-hidden="true">{index + 1}</span>}</span><div><b>{step.title}</b><span>{step.detail}</span></div></li>)}</ol>
           <div className="bar"><i style={{ width: Math.min(100, progress.current / 3 * 100) + "%" }} /></div>
@@ -987,7 +974,7 @@ export function LivePaymentFlow({
             <div>
               <dt>You pay (source)</dt>
               <dd>
-                {circleQuote ? circleQuote.totalDebit : formatUnits(selectedRoute.requestedAmount, selectedRoute.sourceDecimals)}{" "}
+                {circleQuote ? circleQuote.totalDebit : formatBaseUnits(BigInt(selectedRoute.requestedAmount || "0").toString(), selectedRoute.sourceDecimals, { fallback: "0" })}{" "}
                 {selectedRoute.sourceSymbol} on {getWalletNetwork(selectedRoute.sourceNetwork)?.label ?? selectedRoute.sourceNetwork}
               </dd>
             </div>
@@ -1007,12 +994,12 @@ export function LivePaymentFlow({
               </div>
               <div>
                 <dt>Minimum received</dt>
-                <dd>{formatUnits(selectedRoute.minReceivedAmount, selectedRoute.destinationDecimals)} {selectedRoute.destinationSymbol} on {getWalletNetwork(selectedRoute.destinationNetwork)?.label ?? selectedRoute.destinationNetwork}</dd>
+                <dd>{formatBaseUnits(BigInt(selectedRoute.minReceivedAmount || "0").toString(), selectedRoute.destinationDecimals, { fallback: "0" })} {selectedRoute.destinationSymbol} on {getWalletNetwork(selectedRoute.destinationNetwork)?.label ?? selectedRoute.destinationNetwork}</dd>
               </div>
             </> : (
               <div>
                 <dt>Minimum received</dt>
-                <dd>{formatUnits(selectedRoute.minReceivedAmount, selectedRoute.destinationDecimals)} {selectedRoute.destinationSymbol} on {getWalletNetwork(selectedRoute.destinationNetwork)?.label ?? selectedRoute.destinationNetwork}</dd>
+                <dd>{formatBaseUnits(BigInt(selectedRoute.minReceivedAmount || "0").toString(), selectedRoute.destinationDecimals, { fallback: "0" })} {selectedRoute.destinationSymbol} on {getWalletNetwork(selectedRoute.destinationNetwork)?.label ?? selectedRoute.destinationNetwork}</dd>
               </div>
             )}
             {!circleQuote && <div><dt>Network fees</dt><dd>{selectedRoute.fees.networkFeeEstimate}</dd></div>}
@@ -1026,7 +1013,7 @@ export function LivePaymentFlow({
               <div>
                 <dt>USDC approval</dt>
                 <dd>
-                  <code style={{ fontSize: "0.8125rem" }}>{shortHash(approvalTxHash)}</code>
+                  <code style={{ fontSize: "0.8125rem" }}>{shortenHex(approvalTxHash, { prefix: 10, suffix: 8 })}</code>
                 </dd>
               </div>
             )}
@@ -1034,7 +1021,7 @@ export function LivePaymentFlow({
               <div>
                 <dt>{selectedRoute.provider === "circle_direct" ? "Payment transaction" : "Source burn"}</dt>
                 <dd>
-                  <code style={{ fontSize: "0.8125rem" }}>{shortHash(depositTxHash)}</code>
+                  <code style={{ fontSize: "0.8125rem" }}>{shortenHex(depositTxHash, { prefix: 10, suffix: 8 })}</code>
                 </dd>
               </div>
             )}

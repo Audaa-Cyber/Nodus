@@ -16,8 +16,10 @@ function loadTypeScript(path, dependencies = {}) {
 }
 const networks = loadTypeScript("../src/lib/wallet/networks.ts");
 const motion = loadTypeScript("../src/components/scroll-motion.ts");
+const invoices = loadTypeScript("../src/lib/invoices.ts");
 const { PaymentSuccessCard } = loadTypeScript("../src/components/payment-success-card.tsx", {
   "@/lib/wallet/networks": networks,
+  "@/lib/invoices": invoices,
   "./scroll-motion": motion,
   "@/components/invoice-feedback": { InvoiceRating: () => React.createElement("div", { className: "fb" }) },
 });
@@ -88,6 +90,7 @@ test("The approved PDF button opens Print/Save PDF for the server's Unicode fall
     useState: initial => [initial, value => updates.push(value)], useEffect: effect => { cleanup = effect(); } };
   const { PaymentSuccessCard: InteractiveReceipt } = loadTypeScript("../src/components/payment-success-card.tsx", {
     react: hooks, "@/lib/wallet/networks": networks,
+    "@/lib/invoices": invoices,
     "./scroll-motion": { mountApprovedScroll: () => () => {} },
     "@/components/invoice-feedback": { InvoiceRating: () => null },
   });

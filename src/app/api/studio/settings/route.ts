@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { canManageSettings, createCmsServiceClient, getCmsAdmin } from "@/lib/cms/admin";
 
 export const dynamic = "force-dynamic";
 
+const publicCmsPaths = ["/", "/features", "/faq", "/updates", "/privacy", "/terms", "/sitemap.xml"] as const;
 const allowedKeys = new Set([
   "public_site.announcement_banner",
   "features.faq_enabled",
@@ -75,5 +77,7 @@ export async function PUT(request: NextRequest) {
     summary: "Updated system setting: " + key, metadata: { key },
   });
   if (auditError) return NextResponse.json({ error: "The setting was saved, but its audit event could not be recorded." }, { status: 500 });
+  revalidateTag("cms-settings");
+  for (const path of publicCmsPaths) revalidatePath(path);
   return NextResponse.json({ ok: true });
 }

@@ -1,5 +1,5 @@
 import { formatMoney } from "@/lib/invoices";
-import type { PaidInvoiceProps } from "@/components/paid-invoice-detail-view";
+import type { PaidInvoiceProps } from "@/components/merchant-paid-surface";
 import { WalletAddressCopy } from "@/components/wallet-address-copy";
 
 export function MerchantInvoiceSummary({ invoice, seller, paid = false }: Pick<PaidInvoiceProps, "invoice" | "seller"> & { paid?: boolean }) {

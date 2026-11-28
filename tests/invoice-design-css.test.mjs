@@ -6,12 +6,28 @@ const require=createRequire(import.meta.url);
 const postcss=require('postcss');
 const sources=[['merchant','nodus-merchant-invoice.html'],['payer','Invoice from Apex Studio Group — Nodus.html'],['scroll','nodus. — Thank You Scroll.html']];
 
+// Phase 3 self-hosts the design fonts through next/font. The approved HTML
+// keeps literal family names; the scoped CSS references the generated font
+// variables (sometimes with a shorter generic fallback tail). Canonicalising
+// every family list to one token per font lets this test keep asserting every
+// other approved declaration and keyframe verbatim.
+const genericTail="(?:\\s*,\\s*(?:system-ui|sans-serif|ui-sans-serif|ui-monospace|monospace|Georgia|serif|'Segoe Script'|cursive))*";
+const fontStacks=[
+  [new RegExp(`(?:'DM Sans'|var\\(--font-dm-sans,[^)]*\\))${genericTail}`,'g'),'<dm-sans>'],
+  [new RegExp(`(?:'DM Mono'|var\\(--font-dm-mono,[^)]*\\))${genericTail}`,'g'),'<dm-mono>'],
+  [new RegExp(`(?:\\bInter\\b|var\\(--font-inter,[^)]*\\))${genericTail}`,'g'),'<inter>'],
+  [new RegExp(`(?:\\bCaveat\\b|var\\(--font-caveat,[^)]*\\))${genericTail}`,'g'),'<caveat>'],
+  [new RegExp(`(?:'Cormorant Garamond'|var\\(--font-cormorant,[^)]*\\))${genericTail}`,'g'),'<cormorant>'],
+];
+const withFontVariables=value=>fontStacks.reduce((result,[pattern,replacement])=>result.replace(pattern,replacement),value);
+
+
 for(const [name,file] of sources) test(`${name} CSS preserves every approved declaration and keyframe`,async()=>{
   const original=(await readFile(new URL(`../public/${file}`,import.meta.url),'utf8')).match(/<style>([\s\S]*?)<\/style>/)[1];
   const scoped=await readFile(new URL(`../src/components/designs/${name}.css`,import.meta.url),'utf8');
   const before=postcss.parse(original),after=postcss.parse(scoped);
   const animations=[];before.walkAtRules('keyframes',rule=>animations.push(rule.params));
-  const collect=root=>{const declarations=[];root.walkDecls(decl=>declarations.push([decl.prop,decl.value.replace(new RegExp(`\\b${name}-(${animations.join('|')})\\b`,'g'),'$1'),decl.important??false]));return declarations;};
+  const collect=root=>{const declarations=[];root.walkDecls(decl=>declarations.push([decl.prop,withFontVariables(decl.value.replace(new RegExp(`\\b${name}-(${animations.join('|')})\\b`,'g'),'$1')),decl.important??false]));return declarations;};
   assert.deepEqual(collect(after),collect(before));
 });
 

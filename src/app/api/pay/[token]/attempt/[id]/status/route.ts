@@ -74,8 +74,8 @@ async function saveRecovery(
   await supabaseAdmin.rpc("record_circle_recovery_progress", {
     p_attempt_id: attemptId,
     p_state: state,
-    p_message_nonce: input.nonce ?? null,
-    p_message_hash: input.messageHash ?? null,
+    p_message_nonce: input.nonce ?? undefined,
+    p_message_hash: input.messageHash ?? undefined,
     p_destination_tx_hashes: input.destinationTxHashes ?? [],
   });
 }

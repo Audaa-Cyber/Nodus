@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useInvoiceRealtime } from "@/components/invoice-realtime-provider";
 import { NetworkLogo } from "@/components/network-logo";
 import { circleTestnetUsdcNetworks } from "@/lib/wallet/networks";
-import { useAnimatedInteger } from "@/components/use-data-motion";
 import { MerchantDonutChart } from "@/components/merchant-donut-chart";
 
 type ChainBalance = {
@@ -31,6 +30,9 @@ export default function MerchantUsdcBalance() {
   const [state, setState] = useState<BalanceState>({ phase: "loading" });
   const [networkFilter, setNetworkFilter] = useState("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isAmountUpdated, setIsAmountUpdated] = useState(false);
+  const prevTotalRef = useRef<string | null>(null);
+  const updatedTimerRef = useRef<number | null>(null);
   const fetchingRef = useRef(false);
   const requestRef = useRef<AbortController | null>(null);
   // Timestamp of the last successful fetch, used to throttle passive
@@ -118,27 +120,28 @@ export default function MerchantUsdcBalance() {
     };
   }, [fetchBalance, subscribeToInvoices]);
 
+  useEffect(() => {
+    if (state.phase !== "ok") return;
+    if (prevTotalRef.current !== null && prevTotalRef.current !== state.totalBaseUnits) {
+      setIsAmountUpdated(true);
+      if (updatedTimerRef.current !== null) window.clearTimeout(updatedTimerRef.current);
+      updatedTimerRef.current = window.setTimeout(() => {
+        setIsAmountUpdated(false);
+        updatedTimerRef.current = null;
+      }, 1200);
+    }
+    prevTotalRef.current = state.totalBaseUnits;
+  }, [state]);
+
+  useEffect(() => () => {
+    if (updatedTimerRef.current !== null) window.clearTimeout(updatedTimerRef.current);
+  }, []);
+
   const selectedChain = networkFilter;
   const isAll = selectedChain === "all";
   const activeChainObj = state.phase === "ok"
     ? (state.chains.find((c) => c.networkKey === selectedChain) ?? null)
     : null;
-  const displayedBaseUnits = state.phase === "ok"
-    ? isAll ? state.totalBaseUnits : (activeChainObj?.totalBaseUnits ?? "0")
-    : "0";
-
-  const { changed: isAmountUpdated } = useAnimatedInteger(
-    BigInt(displayedBaseUnits),
-    state.phase === "ok" && (activeChainObj || isAll) ? `${selectedChain}` : "unavailable",
-    700,
-  );
-
-  const displayedNetworkLabel = isAll ? "All networks"
-    : circleTestnetUsdcNetworks.find((network) => network.key === selectedChain)?.label
-      ?? activeChainObj?.networkLabel
-      ?? selectedChain?.replaceAll("-", " ")
-      ?? "Network not configured";
-
   return (
     <section className="overview-card overview-balance" aria-labelledby="nodus-received-title" aria-busy={isRefreshing}>
       <div className="overview-balance-heading">
@@ -156,7 +159,7 @@ export default function MerchantUsdcBalance() {
             >
               {!selectedChain && <option value="">Network not configured</option>}
               {selectedChain && !isAll && !circleTestnetUsdcNetworks.some((network) => network.key === selectedChain) && (
-                <option value={selectedChain}>{displayedNetworkLabel}</option>
+                <option value={selectedChain}>{activeChainObj?.networkLabel ?? selectedChain.replaceAll("-", " ")}</option>
               )}
               <option value="all">All networks</option>
               {circleTestnetUsdcNetworks.map((network) => (

@@ -20,10 +20,7 @@ import {
   polygon,
   sepoliaChain,
 } from "@/lib/wallet/networks";
-import { createClient } from "@solana/kit";
-import { solanaRpc } from "@solana/kit-plugin-rpc";
-import { walletSigner } from "@solana/kit-plugin-wallet";
-import { ClientProvider } from "@solana/react";
+import type { ClientWithWallet } from "@solana/kit-plugin-wallet";
 
 const evmConfig = createConfig({
   chains: evmWalletChains,
@@ -62,19 +59,13 @@ const evmConfig = createConfig({
   ssr: true,
 });
 
-const solanaClient = createClient()
-  .use(walletSigner({ chain: "solana:mainnet" }))
-  .use(solanaRpc({ rpcUrl: process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com" }));
-
-export type SolanaClient = Awaited<typeof solanaClient>;
+export type SolanaClient = ClientWithWallet;
 
 export function WalletProviders({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => new QueryClient());
   return (
     <WagmiProvider config={evmConfig}>
-      <QueryClientProvider client={queryClient}>
-        <ClientProvider client={solanaClient}>{children}</ClientProvider>
-      </QueryClientProvider>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     </WagmiProvider>
   );
 }

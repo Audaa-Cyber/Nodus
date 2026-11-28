@@ -69,7 +69,7 @@ export async function POST(
           p_token_hash: tokenHash,
           p_attempt_id: id,
           p_source_tx_hash: rawTxHash,
-          p_approval_tx_hash: hasApprovalHash ? rawApprovalHash : null,
+          p_approval_tx_hash: hasApprovalHash ? (rawApprovalHash ?? undefined) : undefined,
         },
       );
 

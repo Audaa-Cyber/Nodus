@@ -6,7 +6,7 @@ import { InvoiceDetailLiveSync } from "@/components/invoice-detail-live-sync";
 import { MerchantInvoiceSummary } from "@/components/merchant-invoice-summary";
 import { MerchantIcon } from "@/components/merchant-icon";
 import { MerchantReceiptHistory } from "@/components/merchant-receipt-history";
-import type { PaidInvoiceProps } from "@/components/paid-invoice-detail-view";
+import type { PaidInvoiceProps } from "@/components/merchant-paid-surface";
 import { formatMoney, formatUtcDate } from "@/lib/invoices";
 import { getWalletNetwork } from "@/lib/wallet/networks";
 

@@ -34,7 +34,7 @@ function load(relative) {
   return renderModule.exports;
 }
 
-const { PaidInvoiceDetailView } = load("src/components/paid-invoice-detail-view.tsx");
+const { MerchantPaidSurface } = load("src/components/merchant-paid-surface.tsx");
 const hash = `0x${"ab".repeat(32)}`;
 const contract = `0x${"cd".repeat(20)}`;
 const invoice = {
@@ -49,7 +49,7 @@ const props = {
   primaryReceipt: { id: "receipt-real", receipt_number: "RECEIPT-REAL", issued_at: "2026-11-18T04:30:15Z" },
   primarySettlement: { id: "settlement-real", payment_attempt_id: "attempt-real", outcome: "VERIFIED", destination_asset_id: "arbitrum-sepolia:usdc", destination_network: "arbitrum-sepolia", recipient_address: `0x${"ef".repeat(20)}`, received_amount_base_units: "2200000000", received_asset_decimals: 6, destination_tx_hashes: [hash], evidence: { escrow_contract: contract }, created_at: "2026-11-18T04:30:15Z" },
 };
-const render = (extra = {}) => renderToStaticMarkup(React.createElement(PaidInvoiceDetailView, { ...props, ...extra }));
+const render = (extra = {}) => renderToStaticMarkup(React.createElement(MerchantPaidSurface, { ...props, ...extra }));
 
 
 export { render, props, load };

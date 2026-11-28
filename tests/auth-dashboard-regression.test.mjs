@@ -28,13 +28,13 @@ test("login has no local OTP or demo-credential authentication shortcuts", async
 });
 
 test("dashboard route transitions use the route loader without a second shell overlay", async () => {
-  const shell = await read("../src/components/dashboard-shell-effects.tsx");
+  const layout = await read("../src/app/dashboard/layout.tsx");
   const nav = await read("../src/components/dashboard-nav.tsx");
   const logout = await read("../src/components/logout-button.tsx");
   const profile = await read("../src/components/profile-form.tsx");
   const routeLoader = await read("../src/app/dashboard/loading.tsx");
 
-  assert.doesNotMatch(shell, /sectionLoaderOverlay|loader-capsule/, "shell does not render another loader");
+  assert.doesNotMatch(layout, /sectionLoaderOverlay|loader-capsule/, "layout does not add another shell or loader");
   assert.doesNotMatch(nav, /useDashboardLoader|triggerLoader/, "nav does not start a second loader");
   assert.doesNotMatch(logout, /useDashboardLoader|triggerLoader/, "logout does not start a second loader");
   assert.doesNotMatch(profile, /useDashboardLoader|triggerLoader/, "profile save does not start a second loader");
@@ -50,9 +50,9 @@ test("dashboard background canvas is fixed and cannot add document-flow height",
   assert.match(canvasRule, /height:\s*100%/, "dashboard canvas fills the viewport");
 });
 
-test("dashboard shell keeps the dashboard free of a second background animation", async () => {
-  const shell = await read("../src/components/dashboard-shell-effects.tsx");
-  assert.doesNotMatch(shell, /requestAnimationFrame|renderDotMatrix|dotMatrixCanvas/, "dashboard shell does not add a second background effect");
+test("dashboard layout keeps the dashboard free of a second background animation", async () => {
+  const layout = await read("../src/app/dashboard/layout.tsx");
+  assert.doesNotMatch(layout, /requestAnimationFrame|renderDotMatrix|dotMatrixCanvas/, "dashboard layout does not add a second background effect");
 });
 
 test("login page background is static and has no canvas animation loop", async () => {

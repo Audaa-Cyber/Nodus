@@ -657,7 +657,7 @@ export type Database = {
       create_committed_payment_attempt: {
         Args: {
           p_deposit_address: string
-          p_deposit_memo: string
+          p_deposit_memo: string | null
           p_destination_asset_id: string
           p_destination_network: string
           p_expected_received_amount: string
@@ -792,6 +792,16 @@ export type Database = {
         SetofOptions: {
           from: "*"
           to: "payment_attempts"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      get_invoice_summary: {
+        Args: { p_business_id: string; p_today: string; }
+        Returns: { total: number; paid: number; open: number; overdue: number; cancelled: number; draft: number }[]
+        SetofOptions: {
+          from: "*"
+          to: "invoices"
           isOneToOne: false
           isSetofReturn: true
         }

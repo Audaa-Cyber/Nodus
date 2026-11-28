@@ -15,26 +15,24 @@ export async function getInvoiceSummary(
   businessId: string,
   today: string,
 ): Promise<InvoiceSummary | null> {
-  // Count in Postgres: selecting rows and using .length silently stops at the API row limit.
-  // Keep the cookie-bound client and business filter so every count respects owner RLS.
-  const countInvoices = () => supabase.from("invoices")
-    .select("id", { count: "exact", head: true })
-    .eq("business_id", businessId);
-  const [total, paid, open, overdue, cancelled, draft] = await Promise.all([
-    countInvoices(),
-    countInvoices().eq("status", "paid"),
-    countInvoices().eq("status", "open").or(`due_date.is.null,due_date.gte.${today}`),
-    countInvoices().or(`status.eq.overdue,and(status.eq.open,due_date.lt.${today})`),
-    countInvoices().eq("status", "cancelled"),
-    countInvoices().eq("status", "draft"),
-  ]);
+  // One RPC keeps the cookie-bound client and owner RLS in effect while
+  // avoiding six separate PostgREST count requests (and their row-limit risk).
+  const { data, error } = await supabase
+    .rpc("get_invoice_summary", { p_business_id: businessId, p_today: today })
+    .single();
 
-  if ([total, paid, open, overdue, cancelled, draft].some((result) => result.error || result.count === null)) {
+  if (error || !data) return null;
+
+  const summary: InvoiceSummary = {
+    total: data.total,
+    paid: data.paid,
+    open: data.open,
+    overdue: data.overdue,
+    cancelled: data.cancelled,
+    draft: data.draft,
+  };
+  if (Object.values(summary).some((value) => typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
     return null;
   }
-
-  return {
-    total: total.count!, paid: paid.count!, open: open.count!,
-    overdue: overdue.count!, cancelled: cancelled.count!, draft: draft.count!,
-  };
+  return summary;
 }

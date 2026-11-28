@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { InvoiceRating } from "@/components/invoice-feedback";
-import { getWalletNetwork, evmWalletChains } from "@/lib/wallet/networks";
+import { formatBaseUnits } from "@/lib/invoices";
+import { getWalletNetwork, evmWalletChains, shortenHex } from "@/lib/wallet/networks";
 import { mountApprovedScroll } from "./scroll-motion";
 
 export type ReceiptInfo = {
@@ -57,19 +58,14 @@ export type PaymentSuccessCardProps = {
   shareToken?: string;
 };
 
-function shortValue(value: string | null | undefined) {
-  if (!value) return "Unavailable";
-  return value.length > 18 ? `${value.slice(0, 8)}...${value.slice(-6)}` : value;
-}
-
 function receiptAmount(receipt: ReceiptInfo | null, amountMinor: number) {
   const value = receipt?.received_amount_base_units;
   const decimals = receipt?.received_asset_decimals;
   if (value && /^\d+$/.test(value) && typeof decimals === "number" && Number.isInteger(decimals) && decimals >= 0 && decimals <= 30) {
-    const padded = value.padStart(decimals + 1, "0");
-    const whole = decimals ? padded.slice(0, -decimals) : padded;
-    const fraction = decimals ? padded.slice(-decimals).replace(/0+$/, "") : "";
-    return `${BigInt(whole).toLocaleString("en-US")}.${fraction.padEnd(2, "0")}`;
+    return formatBaseUnits(BigInt(value).toString(), decimals, {
+      minFractionDigits: 2,
+      groupThousands: true,
+    });
   }
   return (amountMinor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -112,7 +108,7 @@ function ScrollDefinitions({ prefix }: { prefix: string }) {
 }
 
 export function PaymentSuccessCard({
-  invoiceNumber, amountMinor, currency, businessName, destinationNetwork, recipientAddress,
+  invoiceNumber, amountMinor, currency, businessName, destinationNetwork,
   receipt, receipts, sellerFooter, sellerDetails, reviewSlot, shareToken,
 }: PaymentSuccessCardProps) {
   const prefix = useId().replace(/:/g, "");
@@ -223,7 +219,7 @@ export function PaymentSuccessCard({
             {reviewSlot}
             <div className="sign">
               <div className="cur"><div className="s1">With warmest appreciation,</div><div className="s2">{sellerDetails?.founderName || merchant}</div><div className="s3">{sellerDetails?.founderTitle || "Authorized Signatory"}</div></div>
-              <div className="tx">Transaction hash<br />{explorerUrl ? <a href={explorerUrl} target="_blank" rel="noopener noreferrer">{shortValue(txHash)} ↗ {explorerName}</a> : <span>{txHash ? shortValue(txHash) : "Unavailable"}</span>}</div>
+              <div className="tx">Transaction hash<br />{explorerUrl ? <a href={explorerUrl} target="_blank" rel="noopener noreferrer">{shortenHex(txHash, { prefix: 8, suffix: 6, ellipsis: "...", fallback: "Unavailable" })} ↗ {explorerName}</a> : <span>{txHash ? shortenHex(txHash, { prefix: 8, suffix: 6, ellipsis: "...", fallback: "Unavailable" }) : "Unavailable"}</span>}</div>
             </div>
             <div className="acts">
               <button className="btn pri" type="button" onClick={() => void downloadOfficialReceipt()} disabled={preparing}>{icon("dl")}<span>{preparing ? "Preparing receipt…" : "Download Official Receipt (PDF)"}</span></button>

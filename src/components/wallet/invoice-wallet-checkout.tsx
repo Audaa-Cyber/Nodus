@@ -12,10 +12,12 @@ import { connectWalletConnectWithRequiredChain, isMobileWalletBrowser, prepareRa
 import {
   DEFAULT_RECOMMENDED_CHAIN_NAME,
   circleTestnetUsdcNetworks,
+  formatNetworkLabel,
   getCircleTestnetUsdcNetworkForChainId,
   getEvmWalletNetwork,
   getWalletNetwork,
   resolveCheckoutSource,
+  shortenHex,
 } from "@/lib/wallet/networks";
 import type { WalletAsset } from "@/lib/wallet/types";
 import { EvmWalletCard } from "./evm-wallet-card";
@@ -57,20 +59,6 @@ export type InvoiceWalletCheckoutProps = {
 
 type AssetResponse = { assets: WalletAsset[] };
 
-function shortAddress(address: string) {
-  return address.length > 18 ? `${address.slice(0, 10)}…${address.slice(-6)}` : address;
-}
-
-function formatNetworkLabel(networkKey: string | null): string {
-  if (!networkKey) return "Arbitrum Sepolia";
-  const known = getWalletNetwork(networkKey);
-  if (known) return known.label;
-  const lower = networkKey.trim().toLowerCase();
-  if (lower.includes("arbitrum")) return "Arbitrum Sepolia";
-  if (lower.includes("base")) return "Base Sepolia";
-  return networkKey;
-}
-
 const mockTerminalMessages: Record<string, string> = {
   SUCCESS: "Simulation complete: mock success only. No funds moved, and the invoice remains unpaid.",
   FAILED: "Simulation ended as failed. No funds moved, and the invoice remains unpaid.",
@@ -90,16 +78,6 @@ function InvoiceWalletCheckoutContent({
   destinationNetwork,
   destinationNetworks = destinationNetwork ? [destinationNetwork] : [],
   recipientAddress,
-  businessName,
-  logoUrl,
-  issueDate,
-  dueDate,
-  sellerFooter,
-  lineItems,
-  subtotalMinor,
-  taxRateBps,
-  discountMinor,
-  sellerDetails,
   onSettled,
   autoOpen = false,
 }: InvoiceWalletCheckoutProps) {
@@ -263,7 +241,7 @@ function InvoiceWalletCheckoutContent({
     setLoadingAssets(true);
     setAssetError(false);
     try {
-      const response = await fetch("/api/wallet/assets", { signal, cache: "no-store" });
+      const response = await fetch("/api/wallet/assets", { signal });
       if (!response.ok) throw new Error("Asset inventory unavailable");
       const payload = (await response.json()) as AssetResponse;
       if (!Array.isArray(payload.assets)) throw new Error("Invalid asset inventory");
@@ -501,7 +479,7 @@ function InvoiceWalletCheckoutContent({
 
   const canRunLiveFlow = !storedAttemptSettled && (storedAttemptId || (liveQuotesEnabled && activeMode === "live" && activeConnection.address));
   const dockDetails = <>
-    <div className="w"><span className="ic"><PayerIcon name="wallet" /></span><div><small>{isEvmConnected ? "Connected wallet" : "Wallet"}</small><span className="ad" title={evmAddress}>{evmAddress && isEvmConnected ? shortAddress(evmAddress) : "Not connected"}</span></div></div>
+    <div className="w"><span className="ic"><PayerIcon name="wallet" /></span><div><small>{isEvmConnected ? "Connected wallet" : "Wallet"}</small><span className="ad" title={evmAddress}>{evmAddress && isEvmConnected ? shortenHex(evmAddress, { prefix: 10, suffix: 6 }) : "Not connected"}</span></div></div>
     <button className="net" type="button" disabled={executionBusy} onClick={() => { if (!executionBusy) setOptionsOpen(true); }} aria-label="Choose payment network"><i />{selectedSourceNetwork.label}</button>
     <div><small style={{ display: "block", fontSize: 12, color: "var(--zinc)" }}>Available balance</small><span className="bal">{!isEvmConnected ? "—" : balanceError ? "Unavailable" : balancePending || typeof sourceBalance !== "bigint" ? "Loading…" : Number(formatUnits(sourceBalance, selectedAsset?.decimals ?? 6)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ` ${selectedAsset?.symbol ?? "USDC"}`}</span></div>
     <button className="tg" type="button" disabled={executionBusy} onClick={() => {
@@ -807,7 +785,7 @@ function InvoiceWalletCheckoutContent({
                   <dt>Wallet address</dt>
                   <dd>
                     {activeConnection.address ? (
-                      <span title={activeConnection.address}>{shortAddress(activeConnection.address)}</span>
+                      <span title={activeConnection.address}>{shortenHex(activeConnection.address, { prefix: 10, suffix: 6 })}</span>
                     ) : (
                       "Not connected"
                     )}
@@ -821,7 +799,7 @@ function InvoiceWalletCheckoutContent({
                   <div>
                     <dt>Payee address</dt>
                     <dd>
-                      <span title={recipientAddress}>{shortAddress(recipientAddress)}</span>
+                      <span title={recipientAddress}>{shortenHex(recipientAddress, { prefix: 10, suffix: 6 })}</span>
                     </dd>
                   </div>
                 )}
@@ -916,7 +894,7 @@ function InvoiceWalletCheckoutContent({
                   <div>
                     <dt>Merchant recipient</dt>
                     <dd>
-                      <span title={recipientAddress}>{shortAddress(recipientAddress)}</span>
+                      <span title={recipientAddress}>{shortenHex(recipientAddress, { prefix: 10, suffix: 6 })}</span>
                     </dd>
                   </div>
                 )}

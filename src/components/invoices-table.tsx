@@ -42,7 +42,16 @@ export function InvoicesTable({
   const [invoices, setInvoices] = useState<InvoiceListItem[]>(initialInvoices);
   const [updatedRowIds, setUpdatedRowIds] = useState<Set<string>>(new Set());
   const liveUpdatesRef = useRef(new Map<string, InvoiceRealtimeUpdate>());
+  const highlightTimersRef = useRef<Map<string, number>>(new Map());
   const { subscribeToInvoices } = useInvoiceRealtime();
+
+  useEffect(() => {
+    const timers = highlightTimersRef.current;
+    return () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
+    };
+  }, []);
 
   // Keep state synchronized with server props when route parameters change or server revalidates
   useEffect(() => {
@@ -60,14 +69,17 @@ export function InvoicesTable({
       liveUpdatesRef.current.set(updated.id, updated);
       setInvoices((prev) => applyInvoiceUpdate(prev, updated) as InvoiceListItem[]);
       setUpdatedRowIds((prev) => new Set(prev).add(updated.id));
+      const existingTimer = highlightTimersRef.current.get(updated.id);
+      if (existingTimer !== undefined) window.clearTimeout(existingTimer);
       const timer = window.setTimeout(() => {
+        highlightTimersRef.current.delete(updated.id);
         setUpdatedRowIds((prev) => {
           const next = new Set(prev);
           next.delete(updated.id);
           return next;
         });
       }, 1400);
-      return () => window.clearTimeout(timer);
+      highlightTimersRef.current.set(updated.id, timer);
     });
   }, [subscribeToInvoices]);
 

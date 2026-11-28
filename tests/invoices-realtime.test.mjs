@@ -118,7 +118,17 @@ test("Invoices Table: InvoicesTable updates invoice status immediately upon Real
   assert.ok(source.includes("Page {page} of {totalPages}"));
 });
 
-test("Invoice Detail: InvoiceDetailLiveSync detects payment and triggers instant refresh to PaidInvoiceDetailView", async () => {
+test("Invoices Table: highlight timers are replaced per invoice and cleared on unmount", async () => {
+  const source = await read("../src/components/invoices-table.tsx");
+
+  assert.match(source, /useRef<Map<string, number>>\(new Map\(\)\)/);
+  assert.match(source, /highlightTimersRef\.current\.get\(updated\.id\)/);
+  assert.match(source, /if \(existingTimer !== undefined\) window\.clearTimeout\(existingTimer\)/);
+  assert.match(source, /highlightTimersRef\.current\.delete\(updated\.id\)/);
+  assert.match(source, /timers\.forEach\(\(timerId\) => window\.clearTimeout\(timerId\)\)/);
+});
+
+test("Invoice Detail: InvoiceDetailLiveSync detects payment and triggers instant refresh to MerchantPaidSurface", async () => {
   const source = await read("../src/components/invoice-detail-live-sync.tsx");
 
   // Subscribes to live invoice updates

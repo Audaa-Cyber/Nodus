@@ -4,7 +4,7 @@ import Link from "next/link";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { formatMoney } from "@/lib/invoices";
 import { parseInvoiceItems } from "@/lib/invoice-design";
-import { getWalletNetwork } from "@/lib/wallet/networks";
+import { formatNetworkLabel, shortenHex } from "@/lib/wallet/networks";
 import { PayerInvoiceFrame } from "@/components/payer-invoice-frame";
 import { PayerInvoiceSheet } from "@/components/payer-invoice-sheet";
 
@@ -36,21 +36,6 @@ function safeFormatMoney(amountMinor: number, currency: string) {
   } catch {
     return `${(amountMinor / 100).toFixed(2)} ${currency}`;
   }
-}
-
-function formatNetworkLabel(networkKey: string | null): string {
-  if (!networkKey) return "Arbitrum Sepolia";
-  const known = getWalletNetwork(networkKey);
-  if (known) return known.label;
-  const lower = networkKey.trim().toLowerCase();
-  if (lower.includes("arbitrum")) return "Arbitrum Sepolia";
-  if (lower.includes("base")) return "Base Sepolia";
-  return networkKey;
-}
-
-function shortAddress(address: string | null): string {
-  if (!address) return "Unavailable";
-  return address.length > 18 ? `${address.slice(0, 8)}…${address.slice(-6)}` : address;
 }
 
 export default async function PublicInvoicePage({ params }: { params: Promise<{ token: string }> }) {
@@ -127,7 +112,7 @@ export default async function PublicInvoicePage({ params }: { params: Promise<{ 
       tax={safeFormatMoney(Math.round(subtotalMinor * (invoice.tax_rate_bps ?? 0) / 10000), invoice.currency)}
       taxPercent={((invoice.tax_rate_bps ?? 0) / 100).toString()} discount={safeFormatMoney(invoice.discount_minor ?? 0, invoice.currency)} discountMinor={invoice.discount_minor}
       issueDate={displayDate(invoice.issue_date)} dueDate={invoice.due_date ? displayDate(invoice.due_date) : "—"}
-      network={destinationNetwork ? formatNetworkLabel(destinationNetwork) : "Unavailable"} recipient={shortAddress(recipientAddress)}
+      network={destinationNetwork ? formatNetworkLabel(destinationNetwork) : "Unavailable"} recipient={shortenHex(recipientAddress, { prefix: 8, suffix: 6, fallback: "Unavailable" })}
       signature={sellerDetails.founderName} signatureTitle={sellerDetails.founderTitle}
       items={items.map((item) => ({ ...item, price: safeFormatMoney(item.unitPriceMinor, invoice.currency!), total: safeFormatMoney(item.lineTotalMinor, invoice.currency!) }))}
     />

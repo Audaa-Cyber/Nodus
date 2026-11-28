@@ -160,6 +160,43 @@ export function getWalletNetwork(blockchain: string): WalletNetwork | undefined 
   return walletNetworkMap[blockchain.trim().toLowerCase()];
 }
 
+export function formatNetworkLabel(
+  networkKey: string | null | undefined,
+  fallback = "Arbitrum Sepolia",
+): string {
+  if (!networkKey) return fallback;
+  const known = getWalletNetwork(networkKey);
+  if (known) return known.label;
+  const lower = networkKey.trim().toLowerCase();
+  if (lower.includes("arbitrum")) return "Arbitrum Sepolia";
+  if (lower.includes("base")) return "Base Sepolia";
+  return networkKey;
+}
+
+export type ShortenHexOptions = {
+  prefix?: number;
+  suffix?: number;
+  minLength?: number;
+  fallback?: string;
+  ellipsis?: "…" | "...";
+};
+
+export function shortenHex(
+  value: string | null | undefined,
+  options: ShortenHexOptions = {},
+): string {
+  const {
+    prefix = 8,
+    suffix = 6,
+    minLength = 18,
+    fallback = "",
+    ellipsis = "…",
+  } = options;
+  if (!value) return fallback;
+  if (value.length <= minLength) return value;
+  return `${value.slice(0, prefix)}${ellipsis}${suffix ? value.slice(-suffix) : ""}`;
+}
+
 export function getEvmWalletNetwork(chainId: number | undefined): WalletNetwork | undefined {
   if (chainId === undefined) return undefined;
   return Object.values(walletNetworkMap).find(

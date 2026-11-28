@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { createCmsServiceClient } from "@/lib/cms/admin";
 
@@ -15,7 +16,7 @@ export type PublishedCmsDocument = {
   published_at: string | null;
 };
 
-export const getPublishedCmsDocument = cache(async function getPublishedCmsDocument(slug: string): Promise<PublishedCmsDocument | null> {
+async function fetchPublishedCmsDocument(slug: string): Promise<PublishedCmsDocument | null> {
   try {
     const db = createCmsServiceClient();
     const { data, error } = await db.from("cms_documents").select("*").eq("slug", slug).eq("status", "published").maybeSingle();
@@ -23,9 +24,9 @@ export const getPublishedCmsDocument = cache(async function getPublishedCmsDocum
   } catch {
     return null;
   }
-});
+}
 
-export async function getPublishedCmsDocuments(kind: string): Promise<PublishedCmsDocument[]> {
+async function fetchPublishedCmsDocuments(kind: string): Promise<PublishedCmsDocument[]> {
   try {
     const db = createCmsServiceClient();
     const { data, error } = await db.from("cms_documents").select("*").eq("kind", kind).eq("status", "published").order("updated_at", { ascending: false }).limit(100);
@@ -34,6 +35,26 @@ export async function getPublishedCmsDocuments(kind: string): Promise<PublishedC
     return [];
   }
 }
+
+const cachedPublishedCmsDocument = unstable_cache(
+  fetchPublishedCmsDocument,
+  ["published-cms-document"],
+  { tags: ["cms-documents"], revalidate: 300 },
+);
+
+const cachedPublishedCmsDocuments = unstable_cache(
+  fetchPublishedCmsDocuments,
+  ["published-cms-documents"],
+  { tags: ["cms-documents"], revalidate: 300 },
+);
+
+export const getPublishedCmsDocument = cache(async function getPublishedCmsDocument(slug: string): Promise<PublishedCmsDocument | null> {
+  return cachedPublishedCmsDocument(slug);
+});
+
+export const getPublishedCmsDocuments = cache(async function getPublishedCmsDocuments(kind: string): Promise<PublishedCmsDocument[]> {
+  return cachedPublishedCmsDocuments(kind);
+});
 
 
 export type PublicCmsSettings = {
@@ -45,7 +66,7 @@ export type PublicCmsSettings = {
   seoDefaultSocialImage: string | null;
 };
 
-export const getPublicCmsSettings = cache(async function getPublicCmsSettings(): Promise<PublicCmsSettings> {
+async function fetchPublicCmsSettings(): Promise<PublicCmsSettings> {
   const defaults: PublicCmsSettings = {
     announcementBanner: { enabled: false, text: "" },
     faqEnabled: true,
@@ -87,4 +108,14 @@ export const getPublicCmsSettings = cache(async function getPublicCmsSettings():
   } catch {
     return defaults;
   }
+}
+
+const cachedPublicCmsSettings = unstable_cache(
+  fetchPublicCmsSettings,
+  ["public-cms-settings"],
+  { tags: ["cms-settings"], revalidate: 300 },
+);
+
+export const getPublicCmsSettings = cache(async function getPublicCmsSettings(): Promise<PublicCmsSettings> {
+  return cachedPublicCmsSettings();
 });

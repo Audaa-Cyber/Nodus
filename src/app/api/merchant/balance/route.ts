@@ -9,7 +9,7 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!business) return NextResponse.json({ error: "Business profile not found." }, { status: 404 });
 
-  // The RPC derives its merchant scope from the verified WorkOS JWT subject.
+  // The RPC derives its merchant scope from the verified Supabase session.
   // It reads only verified, paid NODUS invoice settlements under the caller's RLS.
   const { data: rows, error: balanceError } = await supabase.rpc("merchant_nodus_received_by_chain");
 

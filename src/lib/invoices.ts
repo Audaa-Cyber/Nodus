@@ -3,6 +3,54 @@ import type { Database } from "@/types/database";
 export type Invoice = Database["public"]["Tables"]["invoices"]["Row"];
 export type InvoiceStatus = Invoice["status"];
 
+export type FormatBaseUnitsOptions = {
+  minFractionDigits?: number;
+  trimTrailingZeros?: boolean;
+  groupThousands?: boolean;
+  prefix?: string;
+  fallback?: string;
+};
+
+export function formatBaseUnits(
+  amount: string | null | undefined,
+  decimals: number | null | undefined,
+  options: FormatBaseUnitsOptions = {},
+): string {
+  const {
+    minFractionDigits = 0,
+    trimTrailingZeros = true,
+    groupThousands = false,
+    prefix = "",
+    fallback = "Unavailable",
+  } = options;
+  if (
+    !amount ||
+    !/^\d+$/.test(amount) ||
+    decimals === null ||
+    decimals === undefined ||
+    !Number.isInteger(decimals) ||
+    decimals < 0 ||
+    decimals > 30 ||
+    !Number.isInteger(minFractionDigits) ||
+    minFractionDigits < 0
+  ) {
+    return fallback;
+  }
+
+  const padded = amount.padStart(decimals + 1, "0");
+  const whole = decimals ? padded.slice(0, -decimals) : padded;
+  let fraction = decimals ? padded.slice(-decimals) : "";
+  if (trimTrailingZeros) fraction = fraction.replace(/0+$/, "");
+  if (fraction.length < minFractionDigits) {
+    fraction = fraction.padEnd(minFractionDigits, "0");
+  }
+
+  const formattedWhole = groupThousands
+    ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+    : whole;
+  return `${prefix}${formattedWhole}${fraction ? `.${fraction}` : ""}`;
+}
+
 export function effectiveStatus(invoice: Pick<Invoice, "status" | "due_date">, today = new Date().toISOString().slice(0, 10)): InvoiceStatus {
   if (invoice.status === "open" && invoice.due_date && invoice.due_date < today) return "overdue";
   return invoice.status;

@@ -8,13 +8,9 @@ import CopyWalletAddressButton from "@/components/copy-wallet-address-button";
 import { StatCounter } from "@/components/stat-counter";
 import { MetricPercentageBadge } from "@/components/metric-percentage-badge";
 import { NetworkLogo } from "@/components/network-logo";
-import { circleTestnetUsdcNetworks } from "@/lib/wallet/networks";
+import { circleTestnetUsdcNetworks, shortenHex } from "@/lib/wallet/networks";
 import { OverviewRecentInvoices } from "@/components/overview-recent-invoices";
 import { OverviewSettlementActivity } from "@/components/overview-settlement-activity";
-
-function shortenAddress(address: string) {
-  return address.length > 18 ? `${address.slice(0, 8)}…${address.slice(-6)}` : address;
-}
 
 export default async function DashboardPage() {
   const { supabase, user, business } = await getBusinessContext();
@@ -131,7 +127,7 @@ export default async function DashboardPage() {
             <p className="overview-address-label">Receiving address</p>
             {business.receiving_address?.trim() ? (
               <div className="overview-address">
-                <span title={business.receiving_address}>{shortenAddress(business.receiving_address)}</span>
+                <span title={business.receiving_address}>{shortenHex(business.receiving_address, { prefix: 8, suffix: 6 })}</span>
                 <CopyWalletAddressButton address={business.receiving_address} />
               </div>
             ) : (

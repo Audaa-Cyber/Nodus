@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { getCmsAdmin, createCmsServiceClient, canManageContent } from "@/lib/cms/admin";
 
 export const dynamic = "force-dynamic";
 
+const publicCmsPaths = ["/", "/features", "/faq", "/updates", "/privacy", "/terms", "/sitemap.xml"] as const;
 const kinds = new Set(["homepage", "feature", "faq", "announcement", "changelog", "legal"]);
 const statuses = new Set(["draft", "published", "archived"]);
 
@@ -72,6 +74,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "The CMS did not confirm the saved revision." }, { status: 500 });
   }
 
+  revalidateTag("cms-documents");
+  for (const path of publicCmsPaths) revalidatePath(path);
   return NextResponse.json({ ok: true, id: saved.document_id, version: saved.version });
 }
 
@@ -100,5 +104,7 @@ export async function DELETE(request: NextRequest) {
     p_change_note: "Archived from Nodus Studio",
   });
   if (error) return NextResponse.json({ error: "Could not archive this entry." }, { status: 400 });
+  revalidateTag("cms-documents");
+  for (const path of publicCmsPaths) revalidatePath(path);
   return NextResponse.json({ ok: true });
 }

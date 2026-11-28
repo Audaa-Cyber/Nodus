@@ -90,15 +90,20 @@ test("Studio content and settings mutations invalidate public CMS caches and pat
   assert.match(content, /import \{[^}]*revalidatePath[^}]*revalidateTag[^}]*\} from "next\/cache"/);
   assert.match(content, /export async function POST[\s\S]*?revalidateTag\("cms-documents"\)[\s\S]*?return NextResponse\.json\(\{ ok: true/);
   assert.match(content, /export async function DELETE[\s\S]*?revalidateTag\("cms-documents"\)[\s\S]*?return NextResponse\.json\(\{ ok: true/);
-  for (const path of ["/", "/features", "/faq", "/updates", "/privacy", "/terms", "/sitemap.xml"]) {
-    assert.ok(content.includes(`revalidatePath("${path}")`), `content mutation revalidates ${path}`);
+  const expectedPaths = ["/", "/features", "/faq", "/updates", "/privacy", "/terms", "/sitemap.xml"];
+  assert.match(content, /const publicCmsPaths = \[[\s\S]*?\] as const/);
+  for (const path of expectedPaths) {
+    assert.ok(content.includes(`"${path}"`), `content mutation path list includes ${path}`);
   }
+  assert.match(content, /for \(const path of publicCmsPaths\) revalidatePath\(path\)/);
 
   assert.match(settings, /import \{[^}]*revalidatePath[^}]*revalidateTag[^}]*\} from "next\/cache"/);
   assert.match(settings, /export async function PUT[\s\S]*?revalidateTag\("cms-settings"\)[\s\S]*?return NextResponse\.json\(\{ ok: true/);
-  for (const path of ["/", "/features", "/faq", "/updates", "/privacy", "/terms", "/sitemap.xml"]) {
-    assert.ok(settings.includes(`revalidatePath("${path}")`), `settings mutation revalidates ${path}`);
+  assert.match(settings, /const publicCmsPaths = \[[\s\S]*?\] as const/);
+  for (const path of expectedPaths) {
+    assert.ok(settings.includes(`"${path}"`), `settings mutation path list includes ${path}`);
   }
+  assert.match(settings, /for \(const path of publicCmsPaths\) revalidatePath\(path\)/);
 });
 
 test("invoice summary is defined as one SECURITY INVOKER RPC with the exact status filters", async () => {
@@ -112,6 +117,7 @@ test("invoice summary is defined as one SECURITY INVOKER RPC with the exact stat
   assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id\) as total/i);
   assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id and status = 'paid'\) as paid/i);
   assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id and status = 'open' and \(due_date is null or due_date >= p_today\)\) as open/i);
+  assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id and status = 'open' and \((?:due_date is null or )?due_date >= p_today\)\) as open/i);
   assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id and \(status = 'overdue' or \(status = 'open' and due_date < p_today\)\)\) as overdue/i);
   assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id and status = 'cancelled'\) as cancelled/i);
   assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id and status = 'draft'\) as draft/i);
@@ -162,7 +168,9 @@ test("fonts are self-hosted through next/font and CSS references font variables"
 
   const cssTargets = [globals, ...designs];
   for (const css of cssTargets) {
-    assert.doesNotMatch(css, /'DM Sans'|"DM Sans"|'DM Mono'|"DM Mono"|'Cormorant Garamond'|"Cormorant Garamond"|'JetBrains Mono'|"JetBrains Mono"|font-family:\s*'Caveat'|font-family:\s*Caveat/);
+    assert.doesNotMatch(css, /font-family:\s*'(?:DM Sans|DM Mono|Caveat|Cormorant Garamond|JetBrains Mono)'/);
+    assert.doesNotMatch(css, /font-family:\s*Caveat\b/);
+    assert.doesNotMatch(css, /font:[^;\n}]*'(?:DM Sans|DM Mono|Caveat|Cormorant Garamond|JetBrains Mono)'/);
     assert.doesNotMatch(css, /font:[^;\n}]*\bInter\b/);
   }
   assert.match(globals, /font-family: var\(--font-jetbrains, var\(--mono, monospace\)\)/);

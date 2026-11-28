@@ -3,10 +3,6 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   serverExternalPackages: [
-    "@near-js/accounts",
-    "@near-js/crypto",
-    "@near-js/providers",
-    "@superbridge/sdk",
     "bufferutil",
     "utf-8-validate",
   ],

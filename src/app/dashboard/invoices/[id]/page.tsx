@@ -1,7 +1,7 @@
 import { MerchantOpenSurface } from "@/components/merchant-open-surface";
 import { notFound, redirect } from "next/navigation";
 import { createHash } from "node:crypto";
-import { PaidInvoiceDetailView } from "@/components/paid-invoice-detail-view";
+import { MerchantPaidSurface } from "@/components/merchant-paid-surface";
 import { getBusinessContext } from "@/lib/auth/business-context";
 import { effectiveStatus } from "@/lib/invoices";
 
@@ -115,7 +115,7 @@ export default async function InvoiceDetailPage({
   if (isPaid) {
     return (
       <div className="dashboard-content narrow-content">
-        <PaidInvoiceDetailView
+        <MerchantPaidSurface
           invoice={invoice}
           seller={{
             business_name: invoiceSellerName,

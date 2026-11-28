@@ -1,10 +1,17 @@
 import type { Metadata } from "next";
 import "./globals.css";
+
 import { AnalyticsTracker } from "@/components/analytics-tracker";
 import "@/components/designs/merchant.css";
 import "@/components/designs/payer.css";
 import "@/components/designs/scroll.css";
 import "@/components/designs/integration.css";
+import { Caveat } from "next/font/google";
+import { Cormorant_Garamond } from "next/font/google";
+import { DM_Mono } from "next/font/google";
+import { DM_Sans } from "next/font/google";
+import { Inter } from "next/font/google";
+import { JetBrains_Mono } from "next/font/google";
 
 export const metadata: Metadata = {
   title: "Nodus — Business payments, made clear",
@@ -16,16 +23,22 @@ export const metadata: Metadata = {
   },
 };
 
+// Google Fonts are downloaded at build time and self-hosted by Next.js. The
+// generated families are exposed as CSS variables so no browser request to
+// Google Fonts remains.
+const dmSans = DM_Sans({ subsets: ["latin"], display: "swap", variable: "--font-next-dm-sans" });
+const dmMono = DM_Mono({ subsets: ["latin"], weight: ["400", "500"], style: ["normal"], display: "swap", variable: "--font-next-dm-mono" });
+const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-next-inter" });
+const caveat = Caveat({ subsets: ["latin"], display: "swap", variable: "--font-next-caveat" });
+const cormorantGaramond = Cormorant_Garamond({ subsets: ["latin"], weight: ["500", "600", "700"], display: "swap", variable: "--font-next-cormorant-garamond" });
+const jetBrainsMono = JetBrains_Mono({ subsets: ["latin"], display: "swap", variable: "--font-next-jetbrains-mono" });
+const fontVariables = [dmSans, dmMono, inter, caveat, cormorantGaramond, jetBrainsMono]
+  .map((font) => font.variable)
+  .join(" ");
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        {/* Root App Router layout loads the approved font weights for every route. */}
-        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-        <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Cormorant+Garamond:wght@500;600;700&family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700;9..40,800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-      </head>
+    <html lang="en" className={fontVariables}>
       <body><AnalyticsTracker />{children}</body>
     </html>
   );

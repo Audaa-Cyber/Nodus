@@ -37,6 +37,7 @@ const getSupabase = cache(async () => createSupabaseServerClient());
 
 export function invalidateBusinessProfileCache(_userId: string) {
   // React cache is request-scoped; no cross-user profile cache is retained.
+  void _userId;
 }
 
 export const getVerifiedUser = cache(async (): Promise<AuthenticatedUser | null> => {

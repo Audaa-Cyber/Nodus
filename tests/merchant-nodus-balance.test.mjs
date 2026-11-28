@@ -64,7 +64,7 @@ test("dashboard refreshes Nodus receipts while visible without implying account 
   assert.match(component, /nodus:payment-verified/);
   assert.doesNotMatch(component, /<span[^>]*>Verified<\/span>/, "the card does not claim the wallet/account is verified");
   assert.doesNotMatch(overview, /Quote Ready/);
-  assert.match(overview, /shortenAddress\(business\.receiving_address\)/);
+  assert.match(overview, /shortenHex\(business\.receiving_address, \{ prefix: 8, suffix: 6 \}\)/);
   assert.match(overview, /CopyWalletAddressButton address=\{business\.receiving_address\}/);
   assert.match(copyButton, /navigator\.clipboard\.writeText\(address\)/, "copy uses the complete address prop");
 });
