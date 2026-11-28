@@ -13,6 +13,7 @@ function route(file,supabase){
     if(cache.has(filename))return cache.get(filename).exports;
     const testModule=new Module(filename);testModule.filename=filename;testModule.paths=Module._nodeModulePaths(root);cache.set(filename,testModule);
     testModule.require=id=>{
+      if(id==='server-only')return {};
       if(id==='@/lib/supabase/server')return {createSupabaseAnonymousServerClient:()=>supabase,createSupabaseServerClient:async()=>supabase};
       if(id.startsWith('@/'))for(const extension of ['.ts','.tsx']){const file='src/'+id.slice(2)+extension;if(existsSync(root+file))return load(file);}
       return require(id);

@@ -2,9 +2,10 @@
 
 import "server-only";
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { headers } from "next/headers";
 import { getBusinessContext } from "@/lib/auth/business-context";
+import { hashShareToken } from "@/lib/payments/share-token";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const LINK_LIFETIME_MS = 365 * 24 * 60 * 60 * 1000;
@@ -67,7 +68,7 @@ export async function generateInvoiceShareLinkAction(invoiceId: string): Promise
   if (!business) return { error: "Business profile is unavailable." };
 
   const token = randomBytes(32).toString("base64url");
-  const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+  const tokenHash = hashShareToken(token);
   const expiresAt = new Date(Date.now() + LINK_LIFETIME_MS).toISOString();
   // Prevent share-link generation for paid or cancelled invoices
   const { data: updated, error } = await supabase

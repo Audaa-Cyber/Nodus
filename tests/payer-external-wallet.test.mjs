@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { loadTypeScript } from "./load-typescript.mjs";
 
 const read = (file) => fs.readFileSync(path.resolve(file), "utf8");
 
@@ -47,24 +48,41 @@ test("payer checkout offers exactly MetaMask, Rabby, and Coinbase with mobile wa
   assert.match(walletCard, /connection was declined/i);
 });
 
-test("payer Circle embedded-wallet path is removed", () => {
-  for (const file of [
-    "src/components/wallet/circle-guest-wallet-card.tsx",
-    "src/lib/wallet/circle-eip1193-provider.ts",
-    "src/lib/wallet/circle-wagmi-connector.ts",
-    "src/app/api/wallet/circle/config/route.ts",
-    "src/app/api/wallet/circle/guest/init/route.ts",
-    "src/app/api/wallet/circle/guest/wallets/route.ts",
-    "src/app/api/wallet/circle/guest/transaction/route.ts",
-  ]) {
-    assert.equal(fs.existsSync(path.resolve(file)), false, `${file} should not exist`);
-  }
+function profileFixture() {
+  const writes = [];
+  const { updateBusinessProfileAction } = loadTypeScript("src/app/actions/profile.ts", {
+    "next/cache": { revalidatePath() {} },
+    "next/navigation": { redirect() { throw new Error("unexpected redirect"); }, RedirectType: {} },
+    "@/lib/auth/business-context": {
+      invalidateBusinessProfileCache() {},
+      getBusinessContext: async () => ({ user: { id: "merchant-a" }, supabase: {
+        from(table) {
+          assert.equal(table, "business_profiles");
+          return { update(values) {
+            writes.push(values);
+            return { eq(column, owner) {
+              assert.equal(column, "owner_user_id"); assert.equal(owner, "merchant-a");
+              return { select: () => ({ maybeSingle: async () => ({ data: { id: "business-a" }, error: null }) }) };
+            } };
+          } };
+        },
+      } }),
+    },
+  });
+  return { writes, async save(address, networks) {
+    const form = new FormData(); form.set("businessName", "Merchant"); form.set("receivingAddress", address);
+    networks.forEach(network => form.append("receivingNetworks", network));
+    return updateBusinessProfileAction({}, form);
+  } };
+}
 
-  const circleWallets = read("src/lib/server/circle-wallets.ts");
-  assert.ok(!circleWallets.includes("createCircleTransferChallenge"));
-  assert.ok(!circleWallets.includes("createCircleContractExecutionChallenge"));
-  assert.match(circleWallets, /initCircleUserWalletChallenge/);
-  assert.match(circleWallets, /listCircleUserWallets/);
+test("merchant external-wallet setup rejects invalid addresses and unsupported networks", async () => {
+  const fixture = profileFixture();
+  const wallet = "0x1111111111111111111111111111111111111111";
+  for (const [address, networks] of [[wallet, []], ["invalid", ["base-sepolia"]], ["", ["base-sepolia"]], [wallet, ["solana"]]]) {
+    assert.equal(typeof (await fixture.save(address, networks)).error, "string");
+  }
+  assert.equal(fixture.writes.length, 0);
 });
 
 test("Circle Bridge Kit and verified settlement flow remain connected to injected providers", () => {
@@ -82,20 +100,12 @@ test("Circle Bridge Kit and verified settlement flow remain connected to injecte
   assert.ok(packageJson.dependencies["@circle-fin/adapter-viem-v2"]);
 });
 
-test("merchant Circle wallet onboarding and receiving-address checks remain intact", () => {
-  const packageJson = JSON.parse(read("package.json"));
-  const merchantCard = read("src/components/merchant-circle-wallet-card.tsx");
-  const merchantRoute = read("src/app/api/wallet/circle/merchant/route.ts");
-  const initRoute = read("src/app/api/wallet/circle/merchant/init/route.ts");
-  const connectRoute = read("src/app/api/wallet/circle/merchant/connect-profile/route.ts");
-
-  assert.ok(packageJson.dependencies["@circle-fin/user-controlled-wallets"]);
-  assert.ok(packageJson.dependencies["@circle-fin/w3s-pw-web-sdk"]);
-  assert.match(merchantCard, /Create Circle User-Controlled Wallet/);
-  assert.match(merchantCard, /connect-profile/);
-  assert.match(merchantRoute, /listCircleUserWallets/);
-  assert.match(initRoute, /initCircleUserWalletChallenge/);
-  assert.match(connectRoute, /auth\.getUser\(\)/);
-  assert.match(connectRoute, /isVerified/);
-  assert.match(connectRoute, /update\(/);
+test("merchant external wallet persists normalized networks only to its owner's profile", async () => {
+  const fixture = profileFixture();
+  const address = "0x1111111111111111111111111111111111111111";
+  const result = await fixture.save(address, [" Base-Sepolia ", "arbitrum-sepolia", "base-sepolia"]);
+  assert.equal(result.error, undefined);
+  assert.equal(fixture.writes.length, 1);
+  assert.deepEqual(fixture.writes[0], { business_name: "Merchant", receiving_address: address,
+    receiving_network: "base-sepolia", receiving_networks: ["base-sepolia", "arbitrum-sepolia"] });
 });

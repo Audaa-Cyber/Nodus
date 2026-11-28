@@ -1,6 +1,6 @@
 import { MerchantOpenSurface } from "@/components/merchant-open-surface";
 import { notFound, redirect } from "next/navigation";
-import { createHash } from "node:crypto";
+import { hashShareToken } from "@/lib/payments/share-token";
 import { MerchantPaidSurface } from "@/components/merchant-paid-surface";
 import { getBusinessContext } from "@/lib/auth/business-context";
 import { effectiveStatus } from "@/lib/invoices";
@@ -77,7 +77,7 @@ export default async function InvoiceDetailPage({
 
   let initialPayUrl: string | null = null;
   if (query.token && invoice.share_token_hash && invoice.share_token_expires_at && Date.parse(invoice.share_token_expires_at) > Date.now()) {
-    const calculatedHash = createHash("sha256").update(query.token, "utf8").digest("hex");
+    const calculatedHash = hashShareToken(query.token);
     if (calculatedHash === invoice.share_token_hash) {
       const origin =
         process.env.NEXT_PUBLIC_APP_URL ||

@@ -5,19 +5,13 @@ import { createHash, randomBytes } from "node:crypto";
 
 const read = (relPath) => readFile(new URL(relPath, import.meta.url), "utf8");
 
-test("Task 1: src/app/actions/invoices.ts offloads NEAR registration and generates payment credentials immediately", async () => {
+test("invoice issuance generates payment credentials immediately", async () => {
   const actions = await read("../src/app/actions/invoices.ts");
-
-  // 1. Next.js 15 after() used for background NEAR outbox draining
-  assert.ok(actions.includes('import { after } from "next/server";'), "imports after from next/server");
-  assert.match(actions, /after\(\s*async\s*\(\)\s*=>\s*\{[\s\S]*processNearInvoiceRegistrationOutbox\(1\)/, "executes outbox processing inside after()");
-  // Verify all occurrences of processNearInvoiceRegistrationOutbox are within after()
-  const matches = [...actions.matchAll(/processNearInvoiceRegistrationOutbox/g)];
-  assert.equal(matches.length, 2, "only imported and called once in background handler");
 
   // 2. Pre-generate payment credentials on issuance (base64url token, sha256 tokenHash, 365 days expiry)
   assert.ok(actions.includes('randomBytes(32).toString("base64url")'), "generates randomBytes(32) base64url token");
-  assert.ok(actions.includes('createHash("sha256").update(token, "utf8").digest("hex")'), "computes sha256 hex digest of token");
+  assert.ok(actions.includes("hashShareToken(token)"), "computes sha256 hex digest of token via shared helper");
+  assert.ok(actions.includes('import { hashShareToken } from "@/lib/payments/share-token"'), "imports shared share-token helper");
   assert.ok(actions.includes("share_token_hash"), "assigns share_token_hash");
   assert.ok(actions.includes("share_token_expires_at"), "assigns share_token_expires_at");
 
@@ -40,7 +34,7 @@ test("Task 2: src/app/dashboard/invoices/[id]/page.tsx verifies token and render
 
   // 2. Token verification via SHA-256 against invoice.share_token_hash
   assert.match(page, /query\.token\s*&&\s*invoice\.share_token_hash/, "checks query.token and invoice.share_token_hash");
-  assert.match(page, /createHash\("sha256"\)\.update\(query\.token,\s*"utf8"\)\.digest\("hex"\)/, "computes sha256 of query.token");
+  assert.match(page, /hashShareToken\(query\.token\)/, "computes sha256 of query.token via shared helper");
   assert.ok(page.includes("/pay/${query.token}"), "constructs pay URL with verified token");
 
   // 3. Invokes InvoiceSharePanel as primary hero element with initialUrl and invoiceNumber

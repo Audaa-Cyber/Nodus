@@ -20,6 +20,7 @@ let rpcResult = {
 };
 let rpcCalls = [];
 
+mock.module("server-only", { defaultExport: {} });
 mock.module(new URL("../src/lib/supabase/admin.ts", import.meta.url).href, {
   namedExports: {
     getSupabaseAdminClient: () => ({

@@ -1,14 +1,13 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { hashShareToken, isValidShareToken } from "@/lib/payments/share-token";
 
 export const dynamic = "force-dynamic";
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const ASSET_PATTERN = /^[A-Za-z0-9:_./-]{1,240}$/;
 
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  if (!TOKEN_PATTERN.test(token)) return NextResponse.json({ error: "invoice_unavailable" }, { status: 404 });
+  if (!isValidShareToken(token)) return NextResponse.json({ error: "invoice_unavailable" }, { status: 404 });
   const length = Number(request.headers.get("content-length") ?? 0);
   if (length > 2048) return NextResponse.json({ error: "request_too_large" }, { status: 413 });
   let body: unknown;
@@ -22,7 +21,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   }
 
   const supabase = await createSupabaseServerClient();
-  const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+  const tokenHash = hashShareToken(token);
   const { data, error } = await supabase.rpc("create_mock_payment_attempt", {
     p_token_hash: tokenHash,
     p_idempotency_key: input.idempotencyKey,

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import ts from "typescript";
 
 const flow = await readFile(new URL("../src/components/wallet/live-payment-flow.tsx", import.meta.url), "utf8");
 const styles = await readFile(new URL("../src/app/globals.css", import.meta.url), "utf8");
@@ -75,8 +76,21 @@ test("Circle checkout uses the server quote and estimates source gas for the sel
   assert.match(flow, /const signedQuote = quoteSnapshot\.quote/);
   assert.match(flow, /fallbackChain: sourceChain/);
   assert.match(flow, /address: selectedAsset\.contractAddress as `0x\$\{string\}`/);
-  assert.match(flow, /if \(nativeBalance < estimatedGasWei\) throw new Error\(`Insufficient \$\{sourceNetwork\.label\}/);
-  assert.match(flow, /if \(usdcBalance < requiredUsdcBaseUnits\) throw new Error\(`Insufficient \$\{sourceNetwork\.label\} USDC/);
+  // Execute the real guards so braces or string interpolation changes do not
+  // masquerade as a missing insufficient-funds check.
+  const ast = ts.createSourceFile("flow.tsx", flow, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const guards = [];
+  const visit = node => {
+    if (ts.isIfStatement(node) && ["nativeBalance < estimatedGasWei", "usdcBalance < requiredUsdcBaseUnits"].includes(node.expression.getText(ast))) guards.push(node.getText(ast));
+    ts.forEachChild(node, visit);
+  };
+  visit(ast);
+  assert.equal(guards.length, 2);
+  const check = new Function("usdcBalance", "requiredUsdcBaseUnits", "nativeBalance", "estimatedGasWei", "sourceNetwork", "sourceChain", guards.join("\n"));
+  const network = { label: "Base Sepolia" }, chain = { nativeCurrency: { symbol: "ETH" } };
+  assert.doesNotThrow(() => check(10n, 10n, 20n, 20n, network, chain));
+  assert.throws(() => check(9n, 10n, 20n, 20n, network, chain), /Insufficient Base Sepolia USDC/);
+  assert.throws(() => check(10n, 10n, 19n, 20n, network, chain), /Insufficient Base Sepolia ETH/);
   assert.doesNotMatch(flow, /estimate\.gasFees\.filter/);
   assert.doesNotMatch(flow, /kit\.estimateBridge/);
   assert.match(flow, /Estimated \{getWalletNetwork\(selectedRoute\.sourceNetwork\)/);

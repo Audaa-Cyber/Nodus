@@ -1,17 +1,16 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server.js";
 import { isServerSupabaseConfigured } from "../../../../../../../config/env.server.ts";
 import { getSupabaseAdminClient } from "../../../../../../../lib/supabase/admin.ts";
 import { sanitizeCircleBridgeStep } from "../../../../../../../lib/payments/circle-bridge-recovery.ts";
+import { hashShareToken, isValidShareToken } from "../../../../../../../lib/payments/share-token.ts";
 
 export const dynamic = "force-dynamic";
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function POST(request: Request, { params }: { params: Promise<{ token: string; id: string }> }) {
   const { token, id } = await params;
-  if (!TOKEN_PATTERN.test(token) || !UUID_PATTERN.test(id)) {
+  if (!isValidShareToken(token) || !UUID_PATTERN.test(id)) {
     return NextResponse.json({ error: "attempt_unavailable" }, { status: 404, headers: NO_STORE });
   }
   if (!isServerSupabaseConfigured()) {
@@ -33,7 +32,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     return NextResponse.json({ error: "invalid_circle_sdk_progress" }, { status: 400, headers: NO_STORE });
   }
 
-  const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+  const tokenHash = hashShareToken(token);
   try {
     const { data, error } = await getSupabaseAdminClient().rpc("record_circle_sdk_progress", {
       p_token_hash: tokenHash,

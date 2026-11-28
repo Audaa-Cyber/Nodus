@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { NextResponse } from "next/server.js";
+import { loadTypeScript } from "./load-typescript.mjs";
 import { formatAnimatedUsdcBaseUnits, formatUsdcBaseUnits, sumUsdcBaseUnits } from "../src/lib/payments/nodus-received-balance.ts";
 
 test("USDC totals format six decimal base units without floating-point conversion", () => {
@@ -45,11 +47,32 @@ test("database aggregation is authenticated, RLS-scoped, and restricted to verif
 });
 
 test("merchant balance endpoint uses the authenticated database aggregate, not wallet balances", async () => {
-  const route = await readFile(new URL("../src/app/api/merchant/balance/route.ts", import.meta.url), "utf8");
-  assert.match(route, /supabase\.auth\.getUser\(\)/);
-  assert.match(route, /supabase\.rpc\("merchant_nodus_received_by_chain"\)/);
-  assert.match(route, /circleTestnetUsdcNetworks/);
-  assert.doesNotMatch(route, /viem|balanceOf|createPublicClient/);
+  let user = null, business = null, failure = null;
+  const calls = [];
+  const { GET } = loadTypeScript("src/app/api/merchant/balance/route.ts", {
+    "next/server": { NextResponse },
+    "@/lib/auth/business-context": { getBusinessContext: async () => ({ user, business,
+      supabase: { rpc: async (...args) => { calls.push(args); return { error: failure, data: [
+        { destination_network: "base-sepolia", total_base_units: "100000001", payment_count: 2 },
+        { destination_network: "arbitrum-sepolia", total_base_units: "50000000", payment_count: 1 },
+      ] }; } },
+    }) },
+  });
+  assert.equal((await GET()).status, 401); assert.equal(calls.length, 0);
+  user = { id: "owner-a" };
+  assert.equal((await GET()).status, 404); assert.equal(calls.length, 0);
+  business = { receiving_networks: ["base-sepolia"] };
+  const response = await GET();
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.totalBaseUnits, "150000001");
+  assert.equal(body.selectedNetwork, "base-sepolia");
+  assert.deepEqual(calls, [["merchant_nodus_received_by_chain"]]);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  failure = { message: "internal database detail" };
+  const unavailable = await GET();
+  assert.equal(unavailable.status, 503);
+  assert.doesNotMatch(await unavailable.text(), /internal database detail/);
 });
 
 test("dashboard refreshes Nodus receipts while visible without implying account verification", async () => {

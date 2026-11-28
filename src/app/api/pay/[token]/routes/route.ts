@@ -1,16 +1,16 @@
 import { NextResponse } from "next/server";
 import { lookupPublicPaymentContext } from "@/lib/payments/public-payment-context";
+import { isValidShareToken } from "@/lib/payments/share-token";
 import { discoverPaymentRoutes } from "@/lib/payments/route-orchestrator";
 import { getCircleChain } from "@/lib/server/circle";
 import { CircleQuoteValidationError, circleUsdcToBaseUnits, fetchCircleReceiveExactQuote } from "@/lib/server/circle-quote-validation";
 import { circleTestnetUsdcNetworks } from "@/lib/wallet/networks";
 
 export const dynamic = "force-dynamic";
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  if (!TOKEN_PATTERN.test(token)) {
+  if (!isValidShareToken(token)) {
     return NextResponse.json({ error: "invoice_unavailable" }, { status: 404 });
   }
 

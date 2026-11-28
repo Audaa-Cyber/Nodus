@@ -18,6 +18,7 @@ import { estimateCircleSourceGas, CIRCLE_TESTNET_TOKEN_MESSENGER_WITH_FEES } fro
 import type { WalletAsset } from "@/lib/wallet/types";
 import type { StandardizedRouteQuote } from "@/lib/payments/route-orchestrator";
 import { buildPaymentRoutesRequest } from "@/lib/payments/route-request";
+import { parseUsdcToBaseUnits } from "@/lib/payments/usdc-units";
 import { canRetryCircleBridgeResult, sanitizeCircleBridgeStep } from "@/lib/payments/circle-bridge-recovery";
 import { createPaymentReferenceWriter } from "@/lib/payments/payment-reference-persistence";
 import type { BridgeResult } from "@circle-fin/app-kit";
@@ -36,9 +37,9 @@ interface LivePaymentFlowProps {
 }
 
 function usdcToBaseUnits(value: string): string {
-  const [whole, fraction = ""] = value.split(".");
-  if (!/^\d+$/.test(whole) || !/^\d{0,6}$/.test(fraction)) throw new Error("Invalid Circle USDC amount.");
-  return (BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, "0"))).toString();
+  const baseUnits = parseUsdcToBaseUnits(value);
+  if (baseUnits === null) throw new Error("Invalid Circle USDC amount.");
+  return baseUnits;
 }
 
 function getRouteDiscoveryErrorMessage(code: unknown): string {

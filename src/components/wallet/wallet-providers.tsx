@@ -20,7 +20,6 @@ import {
   polygon,
   sepoliaChain,
 } from "@/lib/wallet/networks";
-import type { ClientWithWallet } from "@solana/kit-plugin-wallet";
 
 const evmConfig = createConfig({
   chains: evmWalletChains,
@@ -58,8 +57,6 @@ const evmConfig = createConfig({
   },
   ssr: true,
 });
-
-export type SolanaClient = ClientWithWallet;
 
 export function WalletProviders({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => new QueryClient());

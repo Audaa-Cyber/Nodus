@@ -22,9 +22,6 @@ let mockSourceVerifyError = null;
 let mockDestVerifyResult = null;
 let mockDestVerifyError = null;
 let invoiceStatus = "open";
-let afterTasks = [];
-let nearWorkerCalls = 0;
-let nearWorkerError = null;
 let directProof = null;
 let directError = null;
 let reconciliationError = null;
@@ -90,15 +87,6 @@ mock.module(new URL("../src/lib/server/cctp-v2-chain.ts", import.meta.url).href,
   },
 });
 
-mock.module(new URL("../src/lib/server/near-settlement-outbox.ts", import.meta.url).href, {
-  namedExports: {
-    processNearSettlementOutbox: async () => {
-      nearWorkerCalls += 1;
-      if (nearWorkerError) throw nearWorkerError;
-    },
-  },
-});
-
 mock.module(new URL("../node_modules/next/server.js", import.meta.url).href, {
   namedExports: {
     NextResponse: {
@@ -107,7 +95,6 @@ mock.module(new URL("../node_modules/next/server.js", import.meta.url).href, {
         headers: { "Content-Type": "application/json", ...init.headers },
       }),
     },
-    after: (task) => { afterTasks.push(task); },
   },
 });
 
@@ -187,9 +174,6 @@ function resetFixtures() {
   };
   mockDestVerifyError = null;
   invoiceStatus = "open";
-  afterTasks = [];
-  nearWorkerCalls = 0;
-  nearWorkerError = null;
   directError = null;
   reconciliationError = null;
   cctpCalls = 0;
@@ -206,7 +190,7 @@ function directFixture() {
   directProof = { verified: true, finalityConfirmed: true, amount: "10000000", transactionHashes: [sourceTxHash] };
 }
 
-test("A/H: Arc direct settlement uses independent evidence and dispatches NEAR after settlement", async () => {
+test("A/H: Arc direct settlement uses independent evidence and commits reconciliation", async () => {
   directFixture();
   const data = await (await invoke()).json();
   assert.equal(data.settled, true);
@@ -215,11 +199,6 @@ test("A/H: Arc direct settlement uses independent evidence and dispatches NEAR a
   const call = rpcCalls.find((c) => c.fn === "record_payment_reconciliation");
   assert.equal(call.args.p_evidence.routeType, "same_chain");
   assert.equal(call.args.p_evidence.sourceProof, undefined);
-  assert.equal(nearWorkerCalls, 0);
-  assert.equal(afterTasks.length, 1);
-  nearWorkerError = new Error("NEAR unavailable");
-  await afterTasks[0]();
-  assert.equal(nearWorkerCalls, 1);
   assert.equal(invoiceStatus, "paid");
 });
 
@@ -234,18 +213,16 @@ test("E: invalid, underfunded, pending and unfinalized direct evidence cannot pa
     const data = await (await invoke()).json();
     assert.notEqual(data.settled, true);
     assert.equal(invoiceStatus, "open");
-    assert.equal(afterTasks.length, 0);
     assert.equal(rpcCalls.some((c) => c.fn === "record_payment_reconciliation"), false);
   }
 });
 
-test("F: database duplicate-transaction rejection cannot produce direct success or NEAR dispatch", async () => {
+test("F: database duplicate-transaction rejection cannot produce direct success", async () => {
   directFixture();
   reconciliationError = { code: "23505", message: "duplicate transaction" };
   const data = await (await invoke()).json();
   assert.notEqual(data.settled, true);
   assert.equal(invoiceStatus, "open");
-  assert.equal(afterTasks.length, 0);
 });
 
 test("verified direct attempt remains settled when the invoice is already paid", async () => {
@@ -375,19 +352,13 @@ test("status route completes destination verification and settles invoice withou
   assert.equal(settledCall.args.p_state, "SETTLED");
 });
 
-test("verified payment returns paid before post-response NEAR work and NEAR failure cannot undo it", async () => {
+test("cross-chain payment cannot report paid when durable reconciliation fails", async () => {
   resetFixtures();
-  nearWorkerError = new Error("simulated NEAR RPC failure");
+  reconciliationError = { code: "23505", message: "duplicate transaction" };
 
   const res = await invoke();
   const data = await res.json();
-  assert.equal(data.settled, true);
-  assert.equal(invoiceStatus, "paid");
-  assert.equal(nearWorkerCalls, 0, "NEAR work must not delay the verified payment response");
-  assert.equal(afterTasks.length, 1, "prompt worker dispatch is registered after durable outbox commit");
+  assert.notEqual(data.settled, true);
+  assert.equal(invoiceStatus, "open");
   assert.ok(rpcCalls.find((call) => call.fn === "record_payment_reconciliation"));
-
-  await afterTasks[0]();
-  assert.equal(nearWorkerCalls, 1);
-  assert.equal(invoiceStatus, "paid", "NEAR failure must not change verified invoice status");
 });

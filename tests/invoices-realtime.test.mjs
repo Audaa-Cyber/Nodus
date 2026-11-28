@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { mountInvoiceProvider } from "./realtime-harness.mjs";
 
 const read = (relPath) => readFile(new URL(relPath, import.meta.url), "utf8");
 
@@ -21,24 +22,25 @@ test("Migration: 20261115160000_realtime_invoices.sql is minimal, additive, and 
   assert.doesNotMatch(sql, /drop column/i);
 });
 
-test("Realtime Provider: InvoiceRealtimeProvider authenticates socket and scopes to business_id", async () => {
-  const source = await read("../src/components/invoice-realtime-provider.tsx");
-
-  // Injects active JWT session token before subscribing
-  assert.ok(source.includes("supabase.auth.getSession()"));
-  assert.ok(source.includes("supabase.realtime.setAuth(session.access_token)"));
-
-  // Scopes topic and filter strictly to business_id
-  assert.ok(source.includes("topic = `business-invoices:${businessId}`"));
-  assert.ok(source.includes('table: "invoices"'));
-  assert.ok(source.includes("filter: `business_id=eq.${businessId}`"));
-
-  // Cleans up existing duplicate channels with same topic
-  assert.ok(source.includes("c.topic === `realtime:${topic}`"));
-  assert.ok(source.includes("supabase.removeChannel(existing)"));
-
-  // Cleanup on unmount
-  assert.ok(source.includes("supabase.removeChannel(channel);"));
+test("Realtime Provider authenticates and rejects events for another business", async t => {
+  const rt = await mountInvoiceProvider(t);
+  assert.deepEqual(rt.calls.tokens, ["token-a"]);
+  const channel = rt.calls.channels[0];
+  assert.equal(channel.topic, "business-invoices:business-a");
+  assert.ok(channel.handlers.every(({ filter }) => filter.table === "invoices" && filter.filter === "business_id=eq.business-a"));
+  const updates = [];
+  rt.harness.result.props.value.subscribeToInvoices(value => updates.push(value));
+  const update = channel.handlers.find(({ filter }) => filter.event === "UPDATE").callback;
+  update({ new: { id: "foreign", business_id: "business-b", status: "paid" } });
+  rt.flushRefresh();
+  assert.equal(updates.length, 0);
+  assert.equal(rt.calls.refreshes, 0);
+  update({ new: { id: "invoice-a", business_id: "business-a", status: "paid" } });
+  assert.equal(updates[0].status, "paid");
+  rt.flushRefresh();
+  assert.equal(rt.calls.refreshes, 1);
+  rt.dispose();
+  assert.ok(rt.calls.removed.includes(channel));
 });
 
 test("Realtime Payload Independence: UI relies strictly on payload.new.status and never depends on payload.old", async () => {
@@ -86,19 +88,22 @@ test("Authoritative Data: UI triggers router.refresh() to fetch verified server 
   assert.ok(detailSync.includes("router.refresh()"));
 });
 
-test("Realtime Lifecycle: Handles token refreshes and closes initial-fetch race", async () => {
-  const source = await read("../src/components/invoice-realtime-provider.tsx");
-
-  // Listens for auth state changes
-  assert.ok(source.includes("supabase.auth.onAuthStateChange"));
-  assert.ok(source.includes('event === "TOKEN_REFRESHED" || event === "SIGNED_IN"'));
-  assert.ok(source.includes("authListener.unsubscribe()"));
-
-  // Closes initial-fetch / subscription race on SUBSCRIBED
-  assert.ok(source.includes('subStatus === "SUBSCRIBED"'));
-
-  // Disconnect/timeout re-synchronization
-  assert.ok(source.includes('subStatus === "CHANNEL_ERROR" || subStatus === "TIMED_OUT"'));
+test("Realtime lifecycle rotates credentials, resyncs errors, and disconnects on sign-out", async t => {
+  const rt = await mountInvoiceProvider(t);
+  const first = rt.calls.channels[0];
+  rt.authChanged("TOKEN_REFRESHED", { access_token: "token-b" });
+  await rt.harness.flush();
+  assert.deepEqual(rt.calls.tokens, ["token-a", "token-b"]);
+  assert.ok(rt.calls.removed.includes(first));
+  const active = rt.calls.channels.at(-1);
+  active.subscription("SUBSCRIBED"); rt.flushRefresh();
+  assert.equal(rt.calls.refreshes, 0, "subscribing does not cause a redundant page refresh");
+  active.subscription("CHANNEL_ERROR"); rt.flushRefresh();
+  assert.equal(rt.calls.refreshes, 1);
+  rt.authChanged("SIGNED_OUT", null); await rt.harness.flush();
+  assert.ok(rt.calls.removed.includes(active));
+  assert.equal(rt.calls.channels.length, 2);
+  rt.dispose(); assert.equal(rt.calls.unsubscribed, 1);
 });
 
 test("Invoices Table: InvoicesTable updates invoice status immediately upon Realtime UPDATE", async () => {
@@ -147,7 +152,7 @@ test("Dashboard Layout: Integrates InvoiceRealtimeProvider across the executive 
   assert.ok(layout.includes('import { InvoiceRealtimeProvider } from "@/components/invoice-realtime-provider";'));
 
   // Resolves business and wraps dashboard content
-  assert.ok(layout.includes("const { business } = await getBusinessContext();"));
+  assert.match(layout, /const \{ user, business \} = await getBusinessContext\(\)/);
   assert.ok(layout.includes("<InvoiceRealtimeProvider businessId={business?.id} userId={user.id}>"));
 });
 

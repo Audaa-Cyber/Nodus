@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { CircleChainInfo } from "@/lib/server/circle";
+import { parseUsdcToBaseUnits } from "../payments/usdc-units.ts";
 
 const CIRCLE_TESTNET_IRIS_URL = "https://iris-api-sandbox.circle.com";
 const QUOTE_VALIDATION_ABI = "depositForBurnWithHookAndFees(uint256,uint32,bytes32,address,bytes32,bytes,(bytes,address))";
@@ -219,8 +220,7 @@ export function circleQuoteValidationRequest(input: CircleQuoteValidationInput) 
 
 export function circleUsdcToBaseUnits(value: unknown): string | null {
   if (typeof value !== "string" || !/^\d+(\.\d{1,6})?$/.test(value)) return null;
-  const [whole, fraction = ""] = value.split(".");
-  return (BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, "0"))).toString();
+  return parseUsdcToBaseUnits(value);
 }
 
 function feeItemsMatch(

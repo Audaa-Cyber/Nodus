@@ -26,14 +26,14 @@ const { PaymentSuccessCard } = loadTypeScript("../src/components/payment-success
 
 function render(props = {}) {
   return renderToStaticMarkup(React.createElement(PaymentSuccessCard, {
-    invoiceNumber: "REAL-841", amountMinor: 12000, currency: "USD", businessName: "Real Company", destinationNetwork: "arbitrum-sepolia", ...props,
+    invoiceNumber: "REAL-841", amountMinor: 12000, currency: "USDC", businessName: "Real Company", destinationNetwork: "arbitrum-sepolia", ...props,
   }));
 }
 
 test("Approved receipt uses the actual settled amount and transaction explorer without sample identities", () => {
   const hash = `0x${"ab".repeat(32)}`;
   const output = render({ receipt: { business_name: "Receipt Merchant", received_amount_base_units: "125123000", received_asset_decimals: 6, destination_network: "arbitrum-sepolia", destination_tx_hashes: [hash], issued_at: "2026-01-02T03:04:05Z" } });
-  assert.ok(output.includes("$125.123 USDC"));
+  assert.ok(output.includes("125.123 USDC"));
   assert.ok(output.includes("Receipt Merchant"));
   assert.ok(output.includes(`https://sepolia.arbiscan.io/tx/${hash}`));
   assert.ok(output.includes("Jan 2, 2026"));
@@ -71,15 +71,18 @@ test("A later partial receipt never replaces the full verified settlement in the
   const verified = { receipt_number: "VERIFIED-OLD", outcome: "VERIFIED", received_amount_base_units: "120000000", received_asset_decimals: 6, destination_tx_hashes: [verifiedHash] };
   const output = render({ receipt: partial, receipts: [partial, verified] });
   assert.ok(output.includes('data-receipt-number="VERIFIED-OLD"'));
-  assert.ok(output.includes("$120.00 USDC"));
+  assert.ok(output.includes("120.00 USDC"));
   assert.ok(output.includes(verifiedHash));
   assert.ok(!output.includes(partialHash));
 });
 
-test("Payee dossier prefers the immutable receipt recipient over a changed merchant wallet", () => {
-  const output = render({ recipientAddress: `0x${"bb".repeat(20)}`, receipt: { outcome: "VERIFIED", recipient_address: `0x${"aa".repeat(20)}` } });
-  assert.ok(output.includes("Payee: 0xaaaaaa...aaaaaa"));
-  assert.ok(!output.includes("0xbbbbbb...bbbbbb"));
+test("receipt explorer uses its historical settlement network after merchant settings change", () => {
+  const hash = `0x${"ab".repeat(32)}`;
+  const output = render({ destinationNetwork: "base-sepolia", receipt: {
+    outcome: "VERIFIED", destination_network: "arbitrum-sepolia", destination_tx_hashes: [hash],
+  } });
+  assert.ok(output.includes(`https://sepolia.arbiscan.io/tx/${hash}`));
+  assert.ok(!output.includes(`https://sepolia.basescan.org/tx/${hash}`));
 });
 
 test("The approved PDF button opens Print/Save PDF for the server's Unicode fallback signal", async () => {

@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import { createSupabaseAnonymousServerClient } from "../supabase/server.ts";
+import { hashShareToken } from "./share-token.ts";
 
 /** Resolves the public invoice payment context and its immutable destination options. */
 export async function lookupPublicPaymentContext(shareToken: string) {
-  const tokenHash = createHash("sha256").update(shareToken, "utf8").digest("hex");
+  const tokenHash = hashShareToken(shareToken);
   const supabase = createSupabaseAnonymousServerClient();
   const [contextResult, optionsResult] = await Promise.all([
     supabase.rpc("lookup_shared_payment_context", { p_token_hash: tokenHash }),

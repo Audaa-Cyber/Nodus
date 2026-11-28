@@ -1,14 +1,13 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isServerSupabaseConfigured } from "@/config/env.server";
 import { circleTestnetUsdcNetworks } from "@/lib/wallet/networks";
 import { supportsUsdcInvoiceCurrency } from "@/lib/payments/settlement-policy";
+import { hashShareToken, isValidShareToken } from "@/lib/payments/share-token";
 import { CircleQuoteValidationError, validateCircleSignedQuote } from "@/lib/server/circle-quote-validation";
 import type { Json } from "@/types/database";
 
 export const dynamic = "force-dynamic";
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EVM_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 function circleQuoteTermsError(status: number, reason: string) {
@@ -26,7 +25,7 @@ function usdcToUnits(value: unknown): string | null {
 
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  if (!TOKEN_PATTERN.test(token)) {
+  if (!isValidShareToken(token)) {
     return NextResponse.json({ error: "invoice_unavailable" }, { status: 404 });
   }
 
@@ -93,7 +92,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   // Load the invoice again at the privileged boundary. Client destination and
   // amount values are assertions only; stored invoice/business data is authority.
   const supabaseAdmin = getSupabaseAdminClient();
-  const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+  const tokenHash = hashShareToken(token);
   const { data: contexts, error: contextError } = await supabaseAdmin.rpc("lookup_shared_payment_context", {
     p_token_hash: tokenHash,
   });

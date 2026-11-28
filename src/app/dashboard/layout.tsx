@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { redirect } from "next/navigation";
-import { getBusinessContext, getVerifiedUser } from "@/lib/auth/business-context";
+import { getBusinessContext } from "@/lib/auth/business-context";
 import { LogoutButton } from "@/components/logout-button";
 import { DashboardNav } from "@/components/dashboard-nav";
 import { DashboardSidebar } from "@/components/dashboard-sidebar";
@@ -9,9 +9,10 @@ import { DashboardHeader } from "@/components/dashboard-header";
 import { InvoiceRealtimeProvider } from "@/components/invoice-realtime-provider";
 
 export default async function DashboardLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const user = await getVerifiedUser();
+  // getBusinessContext() reuses getVerifiedUser() internally, so a single await
+  // covers both the auth check and the profile lookup.
+  const { user, business } = await getBusinessContext();
   if (!user) redirect("/login?next=/dashboard");
-  const { business } = await getBusinessContext();
 
   return (
     <div className="dashboard-executive bg-grid selection:bg-slate-800 selection:text-white min-h-screen relative overflow-x-clip">

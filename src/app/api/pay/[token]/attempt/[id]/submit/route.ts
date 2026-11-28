@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server.js";
 import { getSupabaseAdminClient } from "../../../../../../../lib/supabase/admin.ts";
 import { isServerSupabaseConfigured } from "../../../../../../../config/env.server.ts";
+import { hashShareToken, isValidShareToken } from "../../../../../../../lib/payments/share-token.ts";
 
 export const dynamic = "force-dynamic";
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HASH_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 
@@ -13,7 +12,7 @@ export async function POST(
   { params }: { params: Promise<{ token: string; id: string }> },
 ) {
   const { token, id } = await params;
-  if (!TOKEN_PATTERN.test(token) || !UUID_PATTERN.test(id)) {
+  if (!isValidShareToken(token) || !UUID_PATTERN.test(id)) {
     return NextResponse.json({ error: "attempt_unavailable" }, { status: 404 });
   }
 
@@ -44,7 +43,7 @@ export async function POST(
   }
 
   const supabaseAdmin = getSupabaseAdminClient();
-  const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+  const tokenHash = hashShareToken(token);
 
   try {
     if (hasTxHash) {

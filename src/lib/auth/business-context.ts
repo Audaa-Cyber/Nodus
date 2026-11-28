@@ -9,6 +9,8 @@ export type AuthenticatedUser = {
   emailConfirmed: boolean;
   firstName?: string | null;
   lastName?: string | null;
+  /** From user_metadata.business_name, captured by getVerifiedUser() so callers never re-fetch the user. */
+  businessName?: string | null;
 };
 
 export type BusinessProfile = {
@@ -50,6 +52,7 @@ export const getVerifiedUser = cache(async (): Promise<AuthenticatedUser | null>
   const givenName = typeof metadata.given_name === "string" ? metadata.given_name : "";
   const familyName = typeof metadata.family_name === "string" ? metadata.family_name : "";
   const nameParts = fullName.trim().split(/\s+/).filter(Boolean);
+  const businessName = typeof metadata.business_name === "string" ? metadata.business_name.trim() : "";
 
   return {
     id: data.user.id,
@@ -57,6 +60,7 @@ export const getVerifiedUser = cache(async (): Promise<AuthenticatedUser | null>
     emailConfirmed: Boolean(data.user.email_confirmed_at),
     firstName: givenName || nameParts[0] || null,
     lastName: familyName || nameParts.slice(1).join(" ") || null,
+    businessName: businessName || null,
   };
 });
 
@@ -73,8 +77,9 @@ export const getBusinessContext = cache(async () => {
     .maybeSingle();
 
   if (!business && user.email) {
-    const metadata = (await supabase.auth.getUser()).data.user?.user_metadata ?? {};
-    const metadataBusinessName = typeof metadata.business_name === "string" ? metadata.business_name.trim() : "";
+    // Reuse metadata already captured by getVerifiedUser() instead of a second
+    // remote auth.getUser() call.
+    const metadataBusinessName = user.businessName ?? "";
     const displayName = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
     const { data: created } = await supabase
       .from("business_profiles")

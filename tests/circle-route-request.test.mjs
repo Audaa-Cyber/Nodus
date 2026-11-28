@@ -16,8 +16,8 @@ const payer = "0x1111111111111111111111111111111111111111";
 
 test("Base Sepolia to Arbitrum Sepolia route request matches Circle validation inputs", async () => {
   // Both wallet methods use LivePaymentFlow; they must serialize one shared asset mapping.
-  const circleRequest = buildPaymentRoutesRequest(baseSepoliaUsdc, payer);
-  const externalRequest = buildPaymentRoutesRequest(baseSepoliaUsdc, payer);
+  const circleRequest = buildPaymentRoutesRequest(baseSepoliaUsdc, payer, "arbitrum-sepolia");
+  const externalRequest = buildPaymentRoutesRequest(baseSepoliaUsdc, payer, "arbitrum-sepolia");
   const expected = {
     sourceAssetId: "base-sepolia:usdc",
     sourceNetwork: "base-sepolia",
@@ -25,6 +25,7 @@ test("Base Sepolia to Arbitrum Sepolia route request matches Circle validation i
     sourceDecimals: 6,
     sourceContractAddress: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
     senderAddress: payer,
+    destinationNetwork: "arbitrum-sepolia",
   };
   assert.deepEqual(circleRequest, expected);
   assert.deepEqual(externalRequest, expected);

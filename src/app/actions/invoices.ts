@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { getBusinessContext } from "@/lib/auth/business-context";
+import { hashShareToken } from "@/lib/payments/share-token";
 import { parseInvoiceForm } from "@/lib/invoices";
 import type { FormState } from "./auth";
 
@@ -12,7 +13,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 
 function createPayLinkCredentials(): { token: string; tokenHash: string; expiresAt: string } {
   const token = randomBytes(32).toString("base64url");
-  const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+  const tokenHash = hashShareToken(token);
   const expiresAt = new Date(Date.now() + LINK_LIFETIME_MS).toISOString();
   return { token, tokenHash, expiresAt };
 }

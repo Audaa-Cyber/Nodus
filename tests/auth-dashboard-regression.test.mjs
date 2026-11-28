@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { NextRequest, NextResponse } from "next/server.js";
+import { loadTypeScript } from "./load-typescript.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -67,13 +69,34 @@ test("login page background is static and has no canvas animation loop", async (
   assert.doesNotMatch(styles, /\.login-executive-page \.login-card \{[^}]*backdrop-filter/, "login card no longer uses backdrop blur");
 });
 
-test("auth callback route sets cookies directly on redirect response and wraps exchange in try/catch", async () => {
-  const callbackRoute = await read("../src/app/auth/callback/route.ts");
+test("auth callback exchanges the code and only redirects to a local destination", async () => {
+  const calls = [];
+  const { GET } = loadTypeScript("src/app/auth/callback/route.ts", {
+    "next/server": { NextResponse },
+    "@/lib/supabase/server": { createSupabaseServerClient: async () => ({ auth: {
+      exchangeCodeForSession: async code => { calls.push(code); return { error: null }; },
+    } }) },
+  });
+  for (const [next, expected] of [["/dashboard/invoices", "/dashboard/invoices"], ["//evil.example", "/dashboard"], ["https://evil.example", "/dashboard"]]) {
+    const response = await GET(new NextRequest(`https://nodus.test/auth/callback?code=valid&next=${encodeURIComponent(next)}`));
+    assert.equal(response.headers.get("location"), `https://nodus.test${expected}`);
+  }
+  assert.deepEqual(calls, ["valid", "valid", "valid"]);
+});
 
-  assert.match(callbackRoute, /redirectResponse\.cookies\.set\(/, "auth tokens are set directly on the outgoing redirect response");
-  assert.match(callbackRoute, /try\s*\{[\s\S]*exchangeCodeForSession[\s\S]*\}\s*catch/, "code exchange is wrapped in a try/catch block");
-  assert.match(callbackRoute, /authFailure\(isOAuthFlow \? "oauth_failed" : "expired"\)/, "gracefully handles expired or already consumed PKCE codes");
-  assert.match(callbackRoute, /isOAuthFlow \? "oauth_cancelled" : "confirmation"/, "returns cancelled OAuth to the matching auth page");
+test("auth callback returns missing, rejected, and thrown exchanges to login", async () => {
+  for (const outcome of ["missing", "rejected", "thrown"]) {
+    let calls = 0;
+    const { GET } = loadTypeScript("src/app/auth/callback/route.ts", {
+      "next/server": { NextResponse },
+      "@/lib/supabase/server": { createSupabaseServerClient: async () => ({ auth: {
+        exchangeCodeForSession: async () => { calls++; if (outcome === "thrown") throw new Error("auth service unavailable"); return { error: new Error("expired") }; },
+      } }) },
+    });
+    const response = await GET(new NextRequest(`https://nodus.test/auth/callback${outcome === "missing" ? "" : "?code=expired"}`));
+    assert.equal(response.headers.get("location"), "https://nodus.test/login?error=auth_failed");
+    assert.equal(calls, outcome === "missing" ? 0 : 1);
+  }
 });
 
 test("middleware recognizes chunked Supabase auth cookies by their sb- prefix", async () => {

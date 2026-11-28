@@ -8,7 +8,6 @@ import {
   applyInvoiceUpdate,
   mergeInvoiceSnapshot,
 } from "../src/lib/realtime/invoice-state.ts";
-import { parseNearReconciliationUpdate } from "../src/lib/realtime/near-reconciliation-state.ts";
 
 const notification = (id, read_at = null) => ({
   id,
@@ -61,32 +60,4 @@ test("invoice realtime update is retained when stale server props arrive", () =>
   assert.equal(updated[0].status, "paid");
   assert.equal(afterStaleProps[0].status, "paid");
   assert.equal(afterStaleProps[1].status, "open");
-});
-
-test("NEAR reconciliation events require the active business and hide hashes before readback", () => {
-  const pending = parseNearReconciliationUpdate({
-    business_id: "business-a",
-    invoice_id: "invoice-a",
-    reconciliation_id: "reconciliation-a",
-    status: "processing",
-    near_transaction_hash: "must-not-be-exposed",
-  }, "business-a");
-  const verified = parseNearReconciliationUpdate({
-    business_id: "business-a",
-    invoice_id: "invoice-a",
-    reconciliation_id: "reconciliation-a",
-    status: "submitted",
-    near_transaction_hash: "near-tx",
-  }, "business-a");
-  const otherBusiness = parseNearReconciliationUpdate({
-    business_id: "business-b",
-    invoice_id: "invoice-a",
-    reconciliation_id: "reconciliation-a",
-    status: "submitted",
-    near_transaction_hash: "near-tx",
-  }, "business-a");
-
-  assert.equal(pending?.near_transaction_hash, null);
-  assert.equal(verified?.near_transaction_hash, "near-tx");
-  assert.equal(otherBusiness, null);
 });

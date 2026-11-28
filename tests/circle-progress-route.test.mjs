@@ -8,6 +8,7 @@ let configured = true;
 let rpcResult = { data: [{ transaction_hash: "0x" + "b".repeat(64) }], error: null };
 let rpcCalls = [];
 
+mock.module("server-only", { defaultExport: {} });
 mock.module(new URL("../src/lib/supabase/admin.ts", import.meta.url).href, {
   namedExports: {
     getSupabaseAdminClient: () => ({ rpc: async (...args) => { rpcCalls.push(args); return rpcResult; } }),

@@ -26,8 +26,18 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  // Refresh and validate the cookie-backed session on every matched request.
-  await supabase.auth.getUser();
+  // Refresh the cookie-backed session without a remote Auth round-trip on every
+  // request. getSession() reads the session from cookies locally and inspects
+  // the access token's expiry; it only contacts Supabase Auth when the token is
+  // missing or expired and the cookies actually need refreshing. Identity is
+  // still verified authoritatively downstream via getVerifiedUser() (getUser).
+  try {
+    await supabase.auth.getSession();
+  } catch {
+    // Ignore local session/refresh failures here; protected Server Components,
+    // Server Actions, and Route Handlers call getVerifiedUser() and reject
+    // unauthenticated requests.
+  }
   return response;
 }
 

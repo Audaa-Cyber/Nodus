@@ -33,7 +33,9 @@ test("missing payment evidence never fabricates a receipt or a verification expl
   assert.doesNotMatch(html, /RCP-REAL|sepolia\.arbiscan\.io\/tx|sepolia\.arbiscan\.io\/address/);
 });
 
-test("direct payment and missing eligible NEAR outbox remain distinguishable", () => {
-  assert.match(render({ nearSettlementEligibility: "not_applicable" }), /not applicable to this direct or same-chain payment/);
-  assert.match(render({ nearSettlementEligibility: "eligible" }), /outbox job is missing for this eligible payment/);
+test("missing settlement evidence leaves the transaction link unavailable", () => {
+  const html = render({ primarySettlement: null });
+  assert.match(html, /RECEIPT-REAL/);
+  assert.match(html, /Unavailable/);
+  assert.doesNotMatch(html, /sepolia\.arbiscan\.io\/tx\//);
 });

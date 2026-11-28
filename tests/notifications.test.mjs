@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import ts from "typescript";
 
 const migrationPath = new URL("../supabase/migrations/20261115100000_in_app_notifications.sql", import.meta.url);
 const migrationSql = await readFile(migrationPath, "utf8");
@@ -121,7 +122,7 @@ test("Step 3: Critical isolation requirement - notification insertion errors nev
   assert.match(migrationSql, /raise warning 'create_invoice_paid_notification failed for invoice %: % \(%\)'/i);
 });
 
-test("TypeScript database types include notifications table with restricted update schema", () => {
+test("generated notification types expose nullable read timestamps for updates", () => {
   assert.match(databaseTypes, /notifications:\s*\{/);
   assert.match(databaseTypes, /recipient_user_id:\s*string/);
   assert.match(databaseTypes, /business_id:\s*string/);
@@ -131,5 +132,19 @@ test("TypeScript database types include notifications table with restricted upda
   assert.match(databaseTypes, /invoice_id:\s*string\s*\|\s*null/);
   assert.match(databaseTypes, /destination_url:\s*string\s*\|\s*null/);
   assert.match(databaseTypes, /read_at:\s*string\s*\|\s*null/);
-  assert.match(databaseTypes, /Update:\s*\{\s*read_at\?:\s*string\s*\|\s*null;\s*\}/);
+  // Generated Update types describe columns, while SQL column grants enforce
+  // which updates authenticated callers may perform.
+  const ast = ts.createSourceFile("database.ts", databaseTypes, ts.ScriptTarget.Latest, true);
+  let notifications;
+  const visit = node => {
+    if (ts.isPropertySignature(node) && node.name.getText(ast) === "notifications") notifications = node;
+    ts.forEachChild(node, visit);
+  };
+  visit(ast);
+  const update = notifications.type.members.find(member => member.name.getText(ast) === "Update");
+  const readAt = update.type.members.find(member => member.name.getText(ast) === "read_at");
+  assert.ok(readAt.questionToken);
+  assert.ok(ts.isUnionTypeNode(readAt.type));
+  assert.ok(readAt.type.types.some(type => type.kind === ts.SyntaxKind.StringKeyword));
+  assert.ok(readAt.type.types.some(type => type.getText(ast) === "null"));
 });

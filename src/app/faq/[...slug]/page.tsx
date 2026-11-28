@@ -9,7 +9,9 @@ async function getDocument(params: Promise<Params>) {
   const document = await getPublishedCmsDocument(slug.join("/"));
   return document?.kind === "faq" ? document : null;
 }
-export const dynamic = "force-dynamic";
+// No per-request inputs (only route params). CMS reads are tagged-cached for 300s
+// in src/lib/cms/public.ts; match that TTL so Next caches rendered documents.
+export const revalidate = 300;
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const [document, settings] = await Promise.all([getDocument(params), getPublicCmsSettings()]);
   if (!document) return { title: "Nodus FAQ" };

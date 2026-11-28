@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server.js";
 import { getSupabaseAdminClient } from "../../../../../../../lib/supabase/admin.ts";
 import { isServerSupabaseConfigured } from "../../../../../../../config/env.server.ts";
+import { hashShareToken, isValidShareToken } from "../../../../../../../lib/payments/share-token.ts";
 
 export const dynamic = "force-dynamic";
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
@@ -15,7 +14,7 @@ function errorResponse(error: string, status: number) {
 
 export async function POST(request: Request, { params }: { params: Promise<{ token: string; id: string }> }) {
   const { token, id } = await params;
-  if (!TOKEN_PATTERN.test(token) || !UUID_PATTERN.test(id)) {
+  if (!isValidShareToken(token) || !UUID_PATTERN.test(id)) {
     return errorResponse("attempt_unavailable", 404);
   }
   if (!isServerSupabaseConfigured()) {
@@ -35,7 +34,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     return errorResponse("invalid_expected_payer", 400);
   }
 
-  const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+  const tokenHash = hashShareToken(token);
   try {
     const direct = (body as Record<string, unknown>).routeType === "same_chain";
     const { data, error } = await getSupabaseAdminClient().rpc(direct ? "reserve_direct_payment_execution" : "mark_circle_execution_started", {

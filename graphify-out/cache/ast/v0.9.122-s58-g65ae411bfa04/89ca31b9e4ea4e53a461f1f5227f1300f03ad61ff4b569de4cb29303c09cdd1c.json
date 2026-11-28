@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_supabase_migrations_20261106192032_restrict_trigger_function_execution_sql", "label": "20261106192032_restrict_trigger_function_execution.sql", "file_type": "code", "source_file": "supabase/migrations/20261106192032_restrict_trigger_function_execution.sql", "source_location": null}], "edges": []}

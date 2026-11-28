@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createSupabaseAnonymousServerClient } from "@/lib/supabase/server";
+import { hashShareToken, isValidShareToken } from "@/lib/payments/share-token";
 import { buildReceiptPdf } from "@/lib/receipt-pdf";
 import { networkLabel, parseInvoiceItems, formatDesignMoney, validatedHashes } from "@/lib/invoice-design";
 
@@ -16,9 +16,9 @@ function formatReceived(amount:string|null,decimals:number|null):string|null {
 
 export async function GET(_request:Request,{params}:{params:Promise<{token:string}>}) {
   const {token}=await params;
-  if(!/^[A-Za-z0-9_-]{43}$/.test(token))return NextResponse.json({error:"Invoice unavailable."},{status:404,headers});
+  if(!isValidShareToken(token))return NextResponse.json({error:"Invoice unavailable."},{status:404,headers});
   const supabase=createSupabaseAnonymousServerClient();
-  const hash=createHash("sha256").update(token).digest("hex");
+  const hash=hashShareToken(token);
   const [invoiceResult,receiptResult,destinationResult]=await Promise.all([
     supabase.rpc("lookup_shared_invoice",{p_token_hash:hash}),
     supabase.rpc("lookup_shared_payment_receipts",{p_token_hash:hash}),

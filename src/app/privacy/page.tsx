@@ -4,7 +4,9 @@ import { getPublishedCmsDocument, getPublicCmsSettings } from "@/lib/cms/public"
 import { CmsPublicPage } from "@/components/cms-public-page";
 
 
-export const dynamic = "force-dynamic";
+// No per-request inputs (cookies/headers/searchParams). CMS reads are tagged-cached
+// for 300s in src/lib/cms/public.ts; match that TTL so Next serves ISR HTML.
+export const revalidate = 300;
 export async function generateMetadata(): Promise<Metadata> {
   const [document, settings] = await Promise.all([
     getPublishedCmsDocument("privacy"),

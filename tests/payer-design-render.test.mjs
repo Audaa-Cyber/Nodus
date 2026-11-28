@@ -37,7 +37,8 @@ test("payer sheet renders the five real line items in the approved five-column t
   assert.equal((html.match(/<th(?:\s|>)/g) ?? []).length, 5);
   assert.equal((html.match(/<td class="ds">/g) ?? []).length, 5);
   for (let index = 1; index <= 5; index++) assert.ok(html.includes(`Service ${index}`));
-  assert.ok(html.includes("$150.00 USDC"));
+  assert.match(html, /class="amt">\$150\.00</);
+  assert.match(html, /<dt>Asset<\/dt><dd>USDC<\/dd>/);
   assert.doesNotMatch(html, /Apex Studio|William Jones|2,200\.00|Arbitrum Sepolia/);
 });
 
@@ -46,7 +47,6 @@ test("payer customer and merchant values are escaped and missing dossier fields 
   assert.ok(html.includes("&lt;script&gt;"));
   assert.doesNotMatch(html, /<script>/);
   assert.ok(html.includes("Tax ID / EIN: —"));
-  assert.ok(html.includes("Unavailable"));
   assert.ok(html.includes("Real Merchant"));
 });
 

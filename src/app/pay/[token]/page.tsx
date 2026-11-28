@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { hashShareToken, isValidShareToken } from "@/lib/payments/share-token";
 import { formatMoney } from "@/lib/invoices";
 import { parseInvoiceItems } from "@/lib/invoice-design";
 import { formatNetworkLabel, shortenHex } from "@/lib/wallet/networks";
@@ -15,8 +15,6 @@ export const metadata: Metadata = {
   title: "Invoice | Nodus",
   robots: { index: false, follow: false },
 };
-
-const PUBLIC_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 function unavailablePage(title: string, message: string, state: "invalid" | "expired" | "error") {
   return <main className="public-invoice-page"><section className="public-invoice-card public-invoice-state" aria-labelledby="public-state-title">
@@ -40,10 +38,15 @@ function safeFormatMoney(amountMinor: number, currency: string) {
 
 export default async function PublicInvoicePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  if (!PUBLIC_TOKEN_PATTERN.test(token)) return unavailablePage("This link is unavailable", "Check that the invoice link is correct, or ask the business for a new one.", "invalid");
+  if (!isValidShareToken(token)) return unavailablePage("This link is unavailable", "Check that the invoice link is correct, or ask the business for a new one.", "invalid");
 
-  const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+  const tokenHash = hashShareToken(token);
   const supabase = await createSupabaseServerClient();
+  // Keep all five lookups in one parallel batch. Status-gating the context/networks
+  // lookups (only strictly required for the checkout built when status is
+  // open/overdue, though they also populate the always-rendered payment details)
+  // would require awaiting lookup_shared_invoice first, adding a second sequential
+  // RPC round-trip to the payable path. Fewer RPCs do not offset that added latency.
   const [{ data, error }, contextResult, partyResult, paymentOptionsResult, receiptsResult] = await Promise.all([
     supabase.rpc("lookup_shared_invoice", { p_token_hash: tokenHash }),
     supabase.rpc("lookup_shared_payment_context", { p_token_hash: tokenHash }),
@@ -70,10 +73,21 @@ export default async function PublicInvoicePage({ params }: { params: Promise<{ 
   const paymentContext = contextResult?.data?.[0] ?? null;
   const paymentOptions = paymentOptionsResult?.data?.[0] ?? null;
   const destinationNetworks = Array.isArray(paymentOptions?.receiving_networks) ? paymentOptions.receiving_networks : [];
-  const destinationNetwork = destinationNetworks[0] ?? paymentContext?.receiving_network ?? null;
-  const recipientAddress = paymentOptions?.receiving_address ?? paymentContext?.receiving_address ?? null;
-
   const status = invoice.status;
+  const paidReceipt = receiptsResult.data?.find(receipt => receipt.outcome === "VERIFIED" || receipt.outcome === "OVERPAID") ?? null;
+  let destinationNetwork: string | null = destinationNetworks[0] ?? paymentContext?.receiving_network ?? null;
+  let recipientAddress: string | null = paymentOptions?.receiving_address ?? paymentContext?.receiving_address ?? null;
+  if (status === "paid") {
+    // A later profile change must never rewrite the recipient on a paid invoice.
+    destinationNetwork = paidReceipt?.destination_network ?? null;
+    recipientAddress = null;
+    if (paidReceipt) {
+      const destinations = await supabase.rpc("lookup_shared_receipt_destinations", { p_token_hash: tokenHash });
+      if (!destinations.error) {
+        recipientAddress = destinations.data?.find(row => row.receipt_number === paidReceipt.receipt_number)?.recipient_address ?? null;
+      }
+    }
+  }
   const parties = partyResult.data?.[0] ?? null;
   const sellerDetails = { email: sellerEmail, phone: sellerPhone, address: sellerAddress,
     website: sellerWebsite, taxId: sellerTaxId,
@@ -102,7 +116,7 @@ export default async function PublicInvoicePage({ params }: { params: Promise<{ 
     lineItems: items, subtotalMinor, taxRateBps: invoice.tax_rate_bps, discountMinor: invoice.discount_minor, sellerDetails,
   } : null;
 
-  return <PayerInvoiceFrame checkout={checkout} isPaid={status === "paid"} shareToken={token} paidAt={receiptsResult.data?.[0]?.issued_at ?? null}>
+  return <PayerInvoiceFrame checkout={checkout} isPaid={status === "paid"} shareToken={token} paidAt={paidReceipt?.issued_at ?? null}>
     <PayerInvoiceSheet
       invoiceNumber={invoice.invoice_number} status={status} businessName={sellerName} logoUrl={sellerLogo}
       email={sellerEmail} phone={sellerPhone} address={sellerAddress} taxId={sellerTaxId}
