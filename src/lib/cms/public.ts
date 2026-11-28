@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { createCmsServiceClient } from "@/lib/cms/admin";
 
 export type PublishedCmsDocument = {
@@ -14,7 +15,7 @@ export type PublishedCmsDocument = {
   published_at: string | null;
 };
 
-export async function getPublishedCmsDocument(slug: string): Promise<PublishedCmsDocument | null> {
+export const getPublishedCmsDocument = cache(async function getPublishedCmsDocument(slug: string): Promise<PublishedCmsDocument | null> {
   try {
     const db = createCmsServiceClient();
     const { data, error } = await db.from("cms_documents").select("*").eq("slug", slug).eq("status", "published").maybeSingle();
@@ -22,7 +23,7 @@ export async function getPublishedCmsDocument(slug: string): Promise<PublishedCm
   } catch {
     return null;
   }
-}
+});
 
 export async function getPublishedCmsDocuments(kind: string): Promise<PublishedCmsDocument[]> {
   try {
@@ -44,7 +45,7 @@ export type PublicCmsSettings = {
   seoDefaultSocialImage: string | null;
 };
 
-export async function getPublicCmsSettings(): Promise<PublicCmsSettings> {
+export const getPublicCmsSettings = cache(async function getPublicCmsSettings(): Promise<PublicCmsSettings> {
   const defaults: PublicCmsSettings = {
     announcementBanner: { enabled: false, text: "" },
     faqEnabled: true,
@@ -86,4 +87,4 @@ export async function getPublicCmsSettings(): Promise<PublicCmsSettings> {
   } catch {
     return defaults;
   }
-}
+});

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { HomePage } from "@/components/home-page";
+import { HomePage, type CmsHomeData } from "@/components/home-page";
 import { getPublishedCmsDocument, getPublicCmsSettings } from "@/lib/cms/public";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -22,6 +22,12 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function Home() {
-  const settings = await getPublicCmsSettings();
-  return <HomePage announcementBanner={settings.announcementBanner} />;
+  const [document, settings] = await Promise.all([
+    getPublishedCmsDocument("homepage"),
+    getPublicCmsSettings(),
+  ]);
+  const initialCmsHome: CmsHomeData | null = document
+    ? { title: document.title, content: document.content as unknown as NonNullable<CmsHomeData["content"]> }
+    : null;
+  return <HomePage announcementBanner={settings.announcementBanner} initialCmsHome={initialCmsHome} />;
 }

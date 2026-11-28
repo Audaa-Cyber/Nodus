@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assetUnitsToInvoiceMinor, classifySettlement } from "../src/lib/payments/settlement-policy.ts";
+import { assetUnitsToInvoiceMinor, classifySettlement, supportsUsdcInvoiceCurrency } from "../src/lib/payments/settlement-policy.ts";
 
 const recipient = "0x1234567890123456789012345678901234567890";
 const tokenContract = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
@@ -91,6 +91,23 @@ test("accepts a fully verified exact-output settlement", () => {
   assert.equal(result.kind, "verified");
   assert.equal(result.outcome, "VERIFIED");
   assert.equal(result.receivedValueMinor, "10000");
+});
+
+test("USDC invoices can proceed through live settlement checks", () => {
+  assert.equal(supportsUsdcInvoiceCurrency("USDC"), true);
+  const result = classifySettlement(fixture({ invoice: { currency: "USDC" } }));
+  assert.equal(result.kind, "verified");
+  assert.equal(result.outcome, "VERIFIED");
+});
+
+test("non-USDC stablecoin invoices remain outside the USDC settlement corridor", () => {
+  for (const currency of ["USDT", "EURC"]) {
+    assert.equal(supportsUsdcInvoiceCurrency(currency), false);
+    const result = classifySettlement(fixture({ invoice: { currency } }));
+    assert.equal(result.kind, "manual_review");
+    assert.equal(result.reason, "unsupported_invoice_asset_pair");
+  }
+  assert.equal(supportsUsdcInvoiceCurrency("USD"), true);
 });
 
 test("mock SUCCESS stays a simulation and cannot reconcile an invoice", () => {

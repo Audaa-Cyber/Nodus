@@ -59,7 +59,8 @@ test("dashboard refreshes Nodus receipts while visible without implying account 
   // The Overview redesign follows the configured receiving network. The old
   // network-picker markup and exact heading text are no longer its contract.
   assert.match(component, /aria-busy=\{isRefreshing\}/);
-  assert.match(component, /setInterval\(refreshWhenVisible,\s*15_000\)/);
+  assert.match(component, /setInterval\(refreshIfStale,\s*60_000\)/);
+  assert.match(component, /lastFetchedAtRef\.current < 20_000/);
   assert.match(component, /nodus:payment-verified/);
   assert.doesNotMatch(component, /<span[^>]*>Verified<\/span>/, "the card does not claim the wallet/account is verified");
   assert.doesNotMatch(overview, /Quote Ready/);

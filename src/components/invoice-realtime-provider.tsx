@@ -72,6 +72,10 @@ export function InvoiceRealtimeProvider({
 
   const listenersRef = useRef<Set<InvoiceListener>>(new Set());
   const hasSubscribedInitialRef = useRef<boolean>(false);
+  // Passive refreshes (focus / visibilitychange) are coalesced: any refresh,
+  // including Realtime-driven ones, resets this window so quick tab switches
+  // cannot burst router.refresh() calls.
+  const lastRefreshAtRef = useRef<number>(0);
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "production") {
@@ -98,6 +102,7 @@ export function InvoiceRealtimeProvider({
     let refreshDebounceTimeout: ReturnType<typeof setTimeout> | null = null;
 
     const triggerRefresh = () => {
+      lastRefreshAtRef.current = Date.now();
       if (refreshDebounceTimeout) clearTimeout(refreshDebounceTimeout);
       refreshDebounceTimeout = setTimeout(() => {
         const router = routerRef.current;
@@ -179,10 +184,9 @@ export function InvoiceRealtimeProvider({
             if (process.env.NODE_ENV !== "production") console.debug("[NODUS:REALTIME] subscription status:", subStatus);
 
             if (subStatus === "SUBSCRIBED") {
-              if (!hasSubscribedInitialRef.current) {
-                hasSubscribedInitialRef.current = true;
-                triggerRefresh();
-              }
+              // The server render is already fresh on subscribe; do not force a
+              // redundant router.refresh() here (that caused refresh storms).
+              hasSubscribedInitialRef.current = true;
             } else if (subStatus === "CHANNEL_ERROR" || subStatus === "TIMED_OUT") {
               triggerRefresh();
             }
@@ -199,10 +203,14 @@ export function InvoiceRealtimeProvider({
 
     // Recover missed events after reconnecting or returning to this tab. Also
     // recalculate date-derived overdue counts when the UTC date changes.
+    // A 60s cooldown keeps focus + visibilitychange (which fire together) and
+    // rapid tab switches from stacking redundant router.refresh() calls.
     const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") triggerRefresh();
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastRefreshAtRef.current < 60_000) return;
+      triggerRefresh();
     };
-    const refreshInterval = window.setInterval(refreshWhenVisible, 30_000);
+    const refreshInterval = window.setInterval(refreshWhenVisible, 120_000);
     window.addEventListener("focus", refreshWhenVisible);
     document.addEventListener("visibilitychange", refreshWhenVisible);
 

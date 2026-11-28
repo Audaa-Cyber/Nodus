@@ -28,3 +28,23 @@ test("only settled state completes all progress steps", () => {
   assert.equal(state.current, 3);
   assert.equal(state.complete, true);
 });
+
+test("a reserved attempt without wallet transactions cannot imply approval or deposit", () => {
+  const state = progress({ stage: "verifying", depositTxHash: null, approvalTxHash: null, direct: false });
+  assert.equal(state.current, 0);
+  assert.equal(state.complete, false);
+});
+
+test("approval-only recovery cannot imply that the source payment was submitted", () => {
+  const state = progress({ stage: "verifying", depositTxHash: null, approvalTxHash: "0x456", direct: false });
+  assert.equal(state.current, 1);
+  assert.equal(state.complete, false);
+});
+
+test("broadcasting without a transaction reference cannot imply wallet approval", () => {
+  assert.equal(progress({ stage: "broadcasting", depositTxHash: null, approvalTxHash: null, direct: false }).current, 0);
+});
+
+test("direct payment recovery skips allowance but cannot imply a submitted transfer", () => {
+  assert.equal(progress({ stage: "verifying", depositTxHash: null, approvalTxHash: null, direct: true }).current, 1);
+});

@@ -13,6 +13,7 @@ import { isMobileWalletBrowser, setWalletConnectSessionDefaultChain } from "@/li
 import { createPublicClient, custom, formatEther, http, parseAbi } from "viem";
 import { executeDirectUsdc } from "@/lib/payments/direct-execution";
 import { assertFreshCircleExecutionReservation, executeCircleBridgeAfterFreshReservation } from "@/lib/payments/circle-execution-reservation";
+import { resolveCircleBridgeRoute } from "@/lib/payments/circle-bridge-route";
 import { estimateCircleSourceGas, CIRCLE_TESTNET_TOKEN_MESSENGER_WITH_FEES } from "@/lib/payments/circle-gas-estimation";
 import type { WalletAsset } from "@/lib/wallet/types";
 import type { StandardizedRouteQuote } from "@/lib/payments/route-orchestrator";
@@ -33,17 +34,6 @@ interface LivePaymentFlowProps {
   activeAddress: string | null;
   onPaymentSuccess?: (receipts?: Array<{ receipt_number: string; issued_at: string; [key: string]: unknown }>) => void;
 }
-
-const CHAIN_ID_TO_BRIDGE_CHAIN: Record<number, string> = {
-  1: "Ethereum",
-  11155111: "Ethereum_Sepolia",
-  8453: "Base",
-  84532: "Base_Sepolia",
-  42161: "Arbitrum",
-  421614: "Arbitrum_Sepolia",
-  10: "Optimism",
-  11155420: "Optimism_Sepolia",
-};
 
 function formatUnits(baseUnits: string, decimals: number): string {
   const big = BigInt(baseUnits || "0");
@@ -243,8 +233,7 @@ export function LivePaymentFlow({
         if (!sourceNetwork || !sourceChain || !selectedAsset.contractAddress) {
           throw new Error("The selected source network is not configured for Circle USDC bridging.");
         }
-        const sourceChainKey = CHAIN_ID_TO_BRIDGE_CHAIN[sourceChain.id];
-        if (!sourceChainKey) throw new Error("The selected source network has no Circle Bridge Kit chain mapping.");
+        const { sourceChainKey } = resolveCircleBridgeRoute(sourceChain.id, getWalletNetwork(selectedRoute.destinationNetwork)?.chainId);
         const { AppKit } = await import("@circle-fin/app-kit");
         const sourceFeeChains = new AppKit().getSupportedChains("bridge", { sourceFeeSupported: true });
         if (!sourceFeeChains.some((chain) => chain.chain === sourceChainKey)) {
@@ -396,6 +385,9 @@ export function LivePaymentFlow({
       // Step A: Ensure wallet is on the correct source network
       const sourceNetworkObj = getWalletNetwork(selectedRoute.sourceNetwork);
       const targetChainId = sourceNetworkObj?.chainId;
+      const bridgeRoute = selectedRoute.provider === "circle_cctp"
+        ? resolveCircleBridgeRoute(targetChainId, getWalletNetwork(selectedRoute.destinationNetwork)?.chainId)
+        : null;
 
       if (selectedRoute.provider === "circle_direct") {
         // Direct authorization is bound to the reviewed wallet and network.
@@ -412,6 +404,16 @@ export function LivePaymentFlow({
           await switchChainAsync({ chainId: targetChainId, ...(connector ? { connector } : {}) });
         }
       }
+
+      // Prepare SDK dependencies before reserving a one-shot execution.
+      const circleSetup = bridgeRoute ? await (async () => {
+        if (!connector) throw new Error("Wallet connector unavailable.");
+        const provider = (await connector.getProvider()) as { request: (args: unknown) => Promise<unknown> };
+        const { createViemAdapterFromProvider } = await import("@circle-fin/adapter-viem-v2");
+        const { AppKit, isRetryableError } = await import("@circle-fin/app-kit");
+        const adapter = await createViemAdapterFromProvider({ provider: provider as never });
+        return { adapter, kit: new AppKit(), isRetryableError };
+      })() : null;
 
       // Step B: Create committed payment attempt in Supabase
       setStatusMessage("Securing payment attempt…");
@@ -521,18 +523,9 @@ export function LivePaymentFlow({
         if (!circleStartResponse) {
           throw new Error("Circle execution has not been reserved for this attempt.");
         }
-        if (!connector) throw new Error("Wallet connector unavailable.");
-        const provider = (await connector.getProvider()) as { request: (args: unknown) => Promise<unknown> };
-        const { createViemAdapterFromProvider } = await import("@circle-fin/adapter-viem-v2");
-        const { AppKit } = await import("@circle-fin/app-kit");
-        const { isRetryableError } = await import("@circle-fin/app-kit");
-        const adapter = await createViemAdapterFromProvider({ provider: provider as never });
-        const kit = new AppKit();
-
-        const sourceChainKey = CHAIN_ID_TO_BRIDGE_CHAIN[targetChainId ?? 84532] ?? "Base_Sepolia";
-        const destNet = getWalletNetwork(selectedRoute.destinationNetwork);
-        const destChainId = destNet?.chainId ?? 84532;
-        const destChainKey = CHAIN_ID_TO_BRIDGE_CHAIN[destChainId] ?? "Base_Sepolia";
+        if (!circleSetup || !bridgeRoute) throw new Error("Circle bridge route was not prepared.");
+        const { adapter, kit, isRetryableError } = circleSetup;
+        const { sourceChainKey, destChainKey } = bridgeRoute;
         let progressQueue: Promise<void> = Promise.resolve();
         const persistCircleProgress = (resultState: "pending" | "success" | "error", rawStep?: unknown) => {
           const step = rawStep === undefined ? undefined : sanitizeCircleBridgeStep(rawStep);
@@ -707,6 +700,7 @@ export function LivePaymentFlow({
       if (circleExecutionStarted) {
         setStage("verifying");
         setRecoveryRequired(true);
+        setFlowError(err instanceof Error ? err.message : "Circle execution failed after reservation.");
         const wasRejected = isWalletUserRejection(err);
         setWalletRejected(wasRejected);
         setStatusMessage(wasRejected
@@ -799,8 +793,11 @@ export function LivePaymentFlow({
           setRecoveryRequired(false);
           clearBrowserAttempt();
           setStage("error");
+          setAttemptId(null);
           setWalletRejected(false);
-          setFlowError("Payment failed on-chain. Funds were not settled.");
+          setFlowError(data.attempt?.transaction_hash
+            ? "Payment failed on-chain. Funds were not settled."
+            : "Payment attempt closed without a saved transaction. Invoice remains unpaid.");
         } else if (data.expired) {
           clearInterval(interval);
           setSourceTransactionReferenceMissing(false);
@@ -881,7 +878,7 @@ export function LivePaymentFlow({
   }, [showModal, processing]);
   const amountLabel = formatMoney(amountMinor, currency);
   const actionLabel = circleQuote ? `Authorize payment (${circleQuote.totalDebit} USDC)` : "Get Circle quote";
-  const destinationLabel = getWalletNetwork(selectedRoute?.destinationNetwork ?? "")?.label ?? "destination network";
+  const destinationLabel = getWalletNetwork(selectedRoute?.destinationNetwork ?? destinationNetwork)?.label ?? "destination network";
 
   return <>
     <section className="dock" aria-label="Payment console">
@@ -895,13 +892,13 @@ export function LivePaymentFlow({
     <div className="ov" hidden={!showModal}>
       <div className="md" role="dialog" aria-modal="true" aria-labelledby="payer-payment-modal-title" tabIndex={-1} ref={dialogRef}>
         {processing ? <>
-          <h2 id="payer-payment-modal-title">{stage === "settled" ? "Payment complete & verified" : `Settling invoice ${invoiceNumber}`}</h2>
-          <p>Keep this window open while the transactions confirm.</p>
+          <h2 id="payer-payment-modal-title">{stage === "settled" ? "Payment complete & verified" : recoveryRequired ? `Payment needs review for ${invoiceNumber}` : depositTxHash ? `Settling invoice ${invoiceNumber}` : `Authorize payment for ${invoiceNumber}`}</h2>
+          <p>{depositTxHash ? "Keep this window open while the transaction is verified." : "Connecting your wallet does not approve a payment. Confirm transaction requests in your wallet."}</p>
           <ol className="st">{[
-            { title: "Approving USDC ERC-20 allowance", detail: progress.allowanceRequired ? approvalTxHash ? `Approval ${shortHash(approvalTxHash)}` : "Authorizing USDC for the selected payment route" : "Allowance is not required for a direct USDC transfer" },
-            { title: "Depositing funds into Nodus Escrow Contract", detail: depositTxHash ? `Tx ${shortHash(depositTxHash)}` : selectedRoute?.provider === "circle_direct" ? "Awaiting direct USDC payment authorization" : "Awaiting Circle CCTP burn authorization" },
-            { title: "Verifying on-chain settlement and destination receipt", detail: `Waiting for block confirmations on ${destinationLabel}` },
-          ].map((step, index) => <li className={index < progress.current ? "ok" : index === progress.current ? "act" : ""} key={step.title}><span className="mk"><PayerIcon name="check" /></span><div><b>{step.title}</b><span>{step.detail}</span></div></li>)}</ol>
+            { title: "USDC ERC-20 allowance", detail: progress.allowanceRequired ? approvalTxHash ? `Approval submitted ${shortHash(approvalTxHash)}` : "Awaiting wallet approval if allowance is required" : "Allowance is not required for a direct USDC transfer" },
+            { title: "Submitting USDC payment", detail: depositTxHash ? `Tx ${shortHash(depositTxHash)}` : selectedRoute?.provider === "circle_direct" ? "Awaiting direct USDC payment authorization" : "Awaiting Circle CCTP burn authorization" },
+            { title: "Verifying on-chain settlement and destination receipt", detail: depositTxHash ? `Waiting for block confirmations on ${destinationLabel}` : "Waiting for a submitted payment transaction" },
+          ].map((step, index) => <li className={index < progress.current ? "ok" : index === progress.current ? "act" : ""} aria-current={index === progress.current ? "step" : undefined} key={step.title}><span className="mk">{index < progress.current ? <PayerIcon name="check" /> : <span aria-hidden="true">{index + 1}</span>}</span><div><b>{step.title}</b><span>{step.detail}</span></div></li>)}</ol>
           <div className="bar"><i style={{ width: Math.min(100, progress.current / 3 * 100) + "%" }} /></div>
           {statusMessage && <p className="wallet-inline-status" role="status">{statusMessage}</p>}
           {(recoveryRequired || sourceTransactionReferenceMissing) && attemptId && <div className="wallet-recovery-panel" role="alert"><strong>{sourceTransactionReferenceMissing ? "Transaction Reference Not Saved" : "Operator Verification Required"}</strong><p>{statusMessage}</p><p>Do not authorize another payment while verification is pending.</p><p>Support Reference (Attempt ID): {attemptId}</p>{depositTxHash && <p>Submitted source transaction: {depositTxHash}</p>}</div>}

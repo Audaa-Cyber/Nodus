@@ -161,6 +161,11 @@ function manualReview(reason: string): SettlementDecision {
   return { kind: "manual_review", reason };
 }
 
+export function supportsUsdcInvoiceCurrency(currency: string): boolean {
+  const normalized = currency.trim().toUpperCase();
+  return normalized === "USD" || normalized === "USDC";
+}
+
 export function classifySettlement(input: ClassificationInput): SettlementDecision {
   const { attempt, invoice, execution, destinationAsset, transferProof, quoteSignatureValid } = input;
   const now = input.now ?? new Date();
@@ -189,7 +194,7 @@ export function classifySettlement(input: ClassificationInput): SettlementDecisi
     return { kind: "processing", providerStatus: execution.status as "PENDING_DEPOSIT" | "KNOWN_DEPOSIT_TX" | "PROCESSING" };
   }
 
-  if (invoice.currency !== "USD" || destinationAsset.symbol.toUpperCase() !== "USDC") return manualReview("unsupported_invoice_asset_pair");
+  if (!supportsUsdcInvoiceCurrency(invoice.currency) || destinationAsset.symbol.toUpperCase() !== "USDC") return manualReview("unsupported_invoice_asset_pair");
   if (!attempt.recipient_address || !attempt.deposit_address || !attempt.expected_received_amount) return manualReview("incomplete_payment_attempt");
   if (!Number.isInteger(destinationAsset.decimals) || destinationAsset.decimals < 2 || destinationAsset.decimals > 30) return manualReview("invalid_asset_decimals");
   if (!destinationAsset.contractAddress) return manualReview("asset_contract_missing");

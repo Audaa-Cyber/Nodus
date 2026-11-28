@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { InvoiceWalletCheckoutProps } from "@/components/wallet/invoice-wallet-checkout";
 import { LazyInvoiceWalletCheckout } from "@/components/wallet/lazy-wallet-checkout";
 
@@ -11,6 +11,7 @@ declare global {
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 async function loadHtml2Canvas() {
   if (window.html2canvas) return window.html2canvas;
@@ -51,9 +52,6 @@ export function PayerInvoiceFrame({
   const stageRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
   const windowRef = useRef<HTMLDivElement>(null);
-  const topRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const [printed, setPrinted] = useState(false);
   const [paid, setPaid] = useState(isPaid);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [tearing, setTearing] = useState(false);
@@ -64,38 +62,27 @@ export function PayerInvoiceFrame({
     setPaid(isPaid);
   }, [isPaid]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      const paper = paperRef.current;
-      const paperWindow = windowRef.current;
-      if (!paper || !paperWindow) return;
+  // Reveal the full receipt immediately. The paper window is absolutely
+  // positioned, so the stage owns the document flow height. Measuring once and
+  // observing later content changes keeps the action button below the receipt
+  // without the old 10-step style.height loop (which gated the CTA for ~2.8s).
+  useIsomorphicLayoutEffect(() => {
+    const paper = paperRef.current;
+    const paperWindow = windowRef.current;
+    if (!paper || !paperWindow) return;
+
+    const applySize = () => {
       const height = Math.ceil(paper.scrollHeight + 14);
-      if (stageRef.current) stageRef.current.style.minHeight = `${height + 58}px`;
-      paperWindow.style.height = "0px";
-      void paperWindow.offsetHeight;
-      topRef.current?.classList.add("printing");
-      bottomRef.current?.classList.add("printing");
-      paperWindow.classList.add("printing");
-      const feedSteps = [0.07, 0.15, 0.25, 0.36, 0.47, 0.58, 0.69, 0.80, 0.90, 1];
-      for (let index = 0; index < feedSteps.length; index += 1) {
-        if (cancelled) return;
-        paperWindow.style.height = `${Math.round(height * feedSteps[index])}px`;
-        await wait(index === 0 ? 190 : 145);
-        if (index !== feedSteps.length - 1) await wait(index % 2 === 0 ? 105 : 85);
-      }
-      await wait(250);
-      if (cancelled) return;
-      topRef.current?.classList.remove("printing");
-      bottomRef.current?.classList.remove("printing");
-      setPrinted(true);
-    }, 350);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      topRef.current?.classList.remove("printing");
-      bottomRef.current?.classList.remove("printing");
+      if (stageRef.current) stageRef.current.style.minHeight = `${Math.max(640, height + 58)}px`;
+      paperWindow.style.height = `${height}px`;
     };
+
+    applySize();
+
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(applySize);
+    observer.observe(paper);
+    return () => observer.disconnect();
   }, []);
 
   const onSettled = useCallback(() => setPaid(true), []);
@@ -137,12 +124,12 @@ export function PayerInvoiceFrame({
       <div className="wrap">
         <main className="receipt-print-experience">
           <div className="receipt-printer-stage" ref={stageRef}>
-            <div className="receipt-printer-slot receipt-slot-top" ref={topRef} aria-hidden="true" />
+            <div className="receipt-printer-slot receipt-slot-top" aria-hidden="true" />
             <div className={`receipt-paper-window${tearing ? " tearing" : ""}`} ref={windowRef}>
               <div className={`receipt-paper-capture${falling ? " torn-away" : ""}`} ref={paperRef}>
                 {children}
                 <div className="receipt-paper-torn-edge" aria-hidden="true" />
-                {paid && printed && (
+                {paid && (
                   <div className="receipt-advance-stamp" aria-label="Paid">
                     PAID
                     <small>{paidAt && Number.isFinite(Date.parse(paidAt)) ? new Date(paidAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).toUpperCase() : "VERIFIED"}</small>
@@ -153,15 +140,15 @@ export function PayerInvoiceFrame({
               <div className="receipt-tear-rip" aria-hidden="true" />
               <div className="receipt-paper-stub" aria-hidden="true" />
             </div>
-            <div className="receipt-printer-slot receipt-slot-bottom" ref={bottomRef} aria-hidden="true" />
+            <div className="receipt-printer-slot receipt-slot-bottom" aria-hidden="true" />
           </div>
 
-          {printed && !paid && checkout && (
+          {!paid && checkout && (
             <button className="receipt-action-button" type="button" onClick={() => setCheckoutOpen(true)}>
               Pay now
             </button>
           )}
-          {printed && paid && (
+          {paid && (
             <button className="receipt-action-button" type="button" onClick={() => void tearAndDownload()} disabled={tearing}>
               {tearing ? "Preparing receipt…" : "Tear & Download"}
             </button>

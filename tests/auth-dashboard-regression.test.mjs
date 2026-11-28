@@ -55,12 +55,16 @@ test("dashboard shell keeps the dashboard free of a second background animation"
   assert.doesNotMatch(shell, /requestAnimationFrame|renderDotMatrix|dotMatrixCanvas/, "dashboard shell does not add a second background effect");
 });
 
-test("login page dot matrix has an autonomous animation loop with canvas ref", async () => {
+test("login page background is static and has no canvas animation loop", async () => {
   const login = await read("../src/components/executive-login-card.tsx");
+  const styles = await read("../src/app/globals.css");
 
-  assert.match(login, /<canvas id="dotMatrixCanvas" ref=\{dotCanvasRef\}/, "login page renders the dot-matrix canvas");
-  assert.match(login, /requestAnimationFrame\(renderDotMatrix\)/, "login page runs an autonomous animation loop");
-  assert.match(login, /cancelAnimationFrame\(animFrameId\)/, "login page cleans up animation frame on unmount");
+  assert.doesNotMatch(login, /dotMatrixCanvas|renderDotMatrix|requestAnimationFrame\(renderDotMatrix\)/, "login no longer paints a dot-matrix canvas");
+  assert.doesNotMatch(login, /ambient-orb/, "login no longer renders blurred ambient orbs");
+  assert.match(login, /className="login-executive-page bg-grid/, "login keeps the static grid background");
+  assert.doesNotMatch(styles, /\.login-executive-page \.ambient-orb/, "login orb styles are removed");
+  assert.match(styles, /\.login-executive-page \.login-card \{[^}]*background: var\(--card-surface-elevated/, "login card uses a solid elevated surface");
+  assert.doesNotMatch(styles, /\.login-executive-page \.login-card \{[^}]*backdrop-filter/, "login card no longer uses backdrop blur");
 });
 
 test("auth callback route sets cookies directly on redirect response and wraps exchange in try/catch", async () => {
@@ -72,19 +76,15 @@ test("auth callback route sets cookies directly on redirect response and wraps e
   assert.match(callbackRoute, /isOAuthFlow \? "oauth_cancelled" : "confirmation"/, "returns cancelled OAuth to the matching auth page");
 });
 
-test("middleware recognizes chunked Supabase auth cookies and does not reject them as unauthenticated", async () => {
+test("middleware recognizes chunked Supabase auth cookies by their sb- prefix", async () => {
   const middlewareCode = await read("../src/middleware.ts");
 
-  assert.ok(
-    middlewareCode.includes("c.name.includes(\"-auth-token\")") ||
-    middlewareCode.includes("includes(\"-token\")"),
-    "middleware must match chunked Supabase auth cookies (e.g. sb-*-auth-token.0)"
-  );
-  assert.doesNotMatch(
+  assert.match(
     middlewareCode,
-    /c\.name\.endsWith\("-auth-token"\)/,
-    "middleware must not strictly require endsWith('-auth-token') which drops chunked cookies"
+    /request\.cookies\.getAll\(\)\.some\(\(cookie\) => cookie\.name\.startsWith\("sb-"\)\)/,
+    "middleware must recognize chunked Supabase auth cookies (e.g. sb-*-auth-token.0)"
   );
+  assert.match(middlewareCode, /if \(!hasSupabaseCookie\) return response;/, "anonymous requests skip auth refresh");
 });
 
 

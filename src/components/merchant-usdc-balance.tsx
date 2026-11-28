@@ -33,6 +33,9 @@ export default function MerchantUsdcBalance() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const fetchingRef = useRef(false);
   const requestRef = useRef<AbortController | null>(null);
+  // Timestamp of the last successful fetch, used to throttle passive
+  // focus / visibilitychange refreshes (they overlap router.refresh()).
+  const lastFetchedAtRef = useRef(0);
   const { subscribeToInvoices } = useInvoiceRealtime();
 
   const fetchBalance = useCallback(async () => {
@@ -58,6 +61,7 @@ export default function MerchantUsdcBalance() {
       }
 
       if (requestRef.current !== controller) return;
+      lastFetchedAtRef.current = Date.now();
       setState({
         phase: "ok",
         totalBaseUnits: data.totalBaseUnits!,
@@ -85,15 +89,22 @@ export default function MerchantUsdcBalance() {
 
   useEffect(() => {
     void fetchBalance();
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") void fetchBalance();
+    // Passive refreshes respect a cooldown; payment-verified and paid-invoice
+    // events below stay immediate.
+    const refreshIfStale = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastFetchedAtRef.current < 20_000) return;
+      void fetchBalance();
     };
-    const interval = window.setInterval(refreshWhenVisible, 15_000);
-    window.addEventListener("focus", refreshWhenVisible);
-    window.addEventListener("nodus:payment-verified", refreshWhenVisible);
-    document.addEventListener("visibilitychange", refreshWhenVisible);
+    const refreshNow = () => {
+      void fetchBalance();
+    };
+    const interval = window.setInterval(refreshIfStale, 60_000);
+    window.addEventListener("focus", refreshIfStale);
+    window.addEventListener("nodus:payment-verified", refreshNow);
+    document.addEventListener("visibilitychange", refreshIfStale);
     const unsubscribe = subscribeToInvoices((invoice) => {
-      if (invoice.status === "paid") refreshWhenVisible();
+      if (invoice.status === "paid") refreshNow();
     });
     return () => {
       requestRef.current?.abort();
@@ -101,9 +112,9 @@ export default function MerchantUsdcBalance() {
       fetchingRef.current = false;
       unsubscribe();
       window.clearInterval(interval);
-      window.removeEventListener("focus", refreshWhenVisible);
-      window.removeEventListener("nodus:payment-verified", refreshWhenVisible);
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("focus", refreshIfStale);
+      window.removeEventListener("nodus:payment-verified", refreshNow);
+      document.removeEventListener("visibilitychange", refreshIfStale);
     };
   }, [fetchBalance, subscribeToInvoices]);
 
@@ -133,7 +144,7 @@ export default function MerchantUsdcBalance() {
       <div className="overview-balance-heading">
         <div className="overview-balance-title-group">
           <h2 id="nodus-received-title">NODUS Received</h2>
-          <span className="overview-auto-status"><span aria-hidden="true" />Refreshes every 15s</span>
+          <span className="overview-auto-status"><span aria-hidden="true" />Refreshes every 60s</span>
         </div>
         <div className="overview-balance-actions">
           <label className="overview-balance-network">

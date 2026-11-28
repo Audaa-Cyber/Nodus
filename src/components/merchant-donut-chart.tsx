@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { formatAnimatedUsdcBaseUnits, formatUsdcBaseUnits } from "@/lib/payments/nodus-received-balance";
 import { formatNetworkShare, getNetworkColor } from "@/lib/dashboard/network-distribution";
 import { getNetworkLogoSrc, NetworkLogo } from "@/components/network-logo";
@@ -58,10 +58,6 @@ export function MerchantDonutChart({
 }: MerchantDonutChartProps) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
-
-  const shadowId = useId();
-  const badgeShadowId = useId();
-  const centerShadowId = useId();
 
   const total = useMemo(() => {
     try {
@@ -126,18 +122,6 @@ export function MerchantDonutChart({
               role="group"
               aria-label={total > 0n ? "Select a network segment" : "No receipts: 0 USDC"}
             >
-              <defs>
-                <filter id={shadowId} x="-30%" y="-30%" width="160%" height="160%">
-                  <feDropShadow dx="-4" dy="8" stdDeviation="8" floodColor="#0f172a" floodOpacity="0.18" />
-                </filter>
-                <filter id={badgeShadowId} x="-40%" y="-40%" width="180%" height="180%">
-                  <feDropShadow dx="0" dy="3" stdDeviation="4" floodColor="#000000" floodOpacity="0.16" />
-                </filter>
-                <filter id={centerShadowId} x="-40%" y="-40%" width="180%" height="180%">
-                  <feDropShadow dx="0" dy="6" stdDeviation="10" floodColor="#000000" floodOpacity="0.10" />
-                </filter>
-              </defs>
-
               {/* Background baseline ring */}
               <circle
                 cx="250"
@@ -184,11 +168,11 @@ export function MerchantDonutChart({
                       />
 
                       {/* Visual Layer with Bouncy Spring (Pointer events disabled) */}
-                      <g className="overview-donut-visual-petal" filter={`url(#${shadowId})`}>
-                        <path d={SWIRL_PETAL_D} fill={item.color} />
+                      <g className="overview-donut-visual-petal">
+                        <path d={SWIRL_PETAL_D} fill={item.color} stroke="#e2e8f0" strokeWidth="1.5" />
 
                         {/* White Badge with Brand Original Logo */}
-                        <g transform={`translate(${bPos.x}, ${bPos.y})`} filter={`url(#${badgeShadowId})`}>
+                        <g transform={`translate(${bPos.x}, ${bPos.y})`}>
                           <circle r={Rb} fill="#ffffff" stroke="#e2e8f0" strokeWidth="1" />
                           <image
                             transform={`rotate(${-item.angle})`}
@@ -239,7 +223,7 @@ export function MerchantDonutChart({
               />
 
               {/* Center Disk Hub */}
-              <g pointerEvents="none" aria-hidden="true" filter={`url(#${centerShadowId})`}>
+              <g pointerEvents="none" aria-hidden="true">
                 <circle cx="250" cy="250" r={Rc} fill="#ffffff" />
                 <circle cx="250" cy="250" r={Rc - 1} fill="#ffffff" stroke="#e2e8f0" strokeWidth="1.5" />
 

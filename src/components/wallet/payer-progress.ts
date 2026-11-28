@@ -8,7 +8,7 @@ export function paymentProgress({ stage, depositTxHash, approvalTxHash, direct }
   direct: boolean;
 }) {
   return {
-    current: stage === "settled" ? 3 : depositTxHash || stage === "verifying" ? 2 : direct || approvalTxHash || stage === "broadcasting" ? 1 : 0,
+    current: stage === "settled" ? 3 : depositTxHash ? 2 : direct || approvalTxHash ? 1 : 0,
     complete: stage === "settled",
     allowanceRequired: !direct,
   };

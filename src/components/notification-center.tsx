@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { useAccessToken } from "@workos-inc/authkit-nextjs/components";
 import { applyNotificationChange, mergeNotificationSnapshot, type NotificationChange, type NotificationItem } from "@/lib/realtime/notification-state";
 
 export type { NotificationItem } from "@/lib/realtime/notification-state";
@@ -21,7 +20,6 @@ export interface NotificationCenterProps {
 
 export function NotificationCenter({ recipientUserId }: NotificationCenterProps) {
   const router = useRouter();
-  const { accessToken, loading: authLoading } = useAccessToken();
   const [isOpen, setIsOpen] = useState(false);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable" | "error">("loading");
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -41,9 +39,8 @@ export function NotificationCenter({ recipientUserId }: NotificationCenterProps)
   }, [unreadCount]);
 
   const refreshUnreadCount = useCallback(async () => {
-    if (!accessToken) return;
     const version = ++unreadQueryVersion.current;
-    const { count, error } = await getSupabaseBrowserClient(accessToken)
+    const { count, error } = await getSupabaseBrowserClient()
       .from("notifications")
       .select("id", { count: "exact", head: true })
       .eq("recipient_user_id", recipientUserId)
@@ -53,16 +50,16 @@ export function NotificationCenter({ recipientUserId }: NotificationCenterProps)
       unreadCountRef.current = count;
       setUnreadCount(count);
     }
-  }, [recipientUserId, accessToken]);
+  }, [recipientUserId]);
 
   // Fetch initial notifications and unread count
   const fetchNotifications = useCallback(async (liveChanges: NotificationChange[] = []) => {
-    if (!recipientUserId || !accessToken) return;
+    if (!recipientUserId) return;
     setStatus("loading");
     setErrorMessage(null);
 
     try {
-      const supabase = getSupabaseBrowserClient(accessToken);
+      const supabase = getSupabaseBrowserClient();
 
       // 1. Fetch latest 20 notifications
       const { data, error } = await supabase
@@ -130,18 +127,35 @@ export function NotificationCenter({ recipientUserId }: NotificationCenterProps)
 
   // Realtime subscription setup & cleanup
   useEffect(() => {
-    if (!recipientUserId || authLoading || !accessToken) return;
+    if (!recipientUserId) return;
 
     let isCancelled = false;
     let channel: ReturnType<ReturnType<typeof getSupabaseBrowserClient>["channel"]> | null = null;
+    let authListener: { unsubscribe: () => void } | null = null;
     const bufferedChanges: NotificationChange[] = [];
     let initialFetchInProgress = true;
 
     const setupRealtime = async () => {
       try {
-        const supabase = getSupabaseBrowserClient(accessToken);
+        const supabase = getSupabaseBrowserClient();
 
-        await supabase.realtime.setAuth(accessToken);
+        // Critical for RLS: explicitly authenticate Realtime client with the user's active session token.
+        try {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (isCancelled) return;
+          if (!session?.access_token || session.user.id !== recipientUserId) {
+            setStatus("error");
+            setErrorMessage("The notification session is not available for this account.");
+            return;
+          }
+          await supabase.realtime.setAuth(session.access_token);
+        } catch {
+          if (!isCancelled) {
+            setStatus("error");
+            setErrorMessage("Could not authenticate live notifications for this account.");
+          }
+          return;
+        }
 
         if (isCancelled) return;
 
@@ -213,7 +227,22 @@ export function NotificationCenter({ recipientUserId }: NotificationCenterProps)
         await fetchNotifications(bufferedChanges);
         initialFetchInProgress = false;
 
+        if (isCancelled) return;
 
+        // Keep Realtime authenticated across token refreshes, and handle sign-out
+        const { data: authData } = supabase.auth.onAuthStateChange(async (event, session) => {
+          if ((event === "TOKEN_REFRESHED" || event === "SIGNED_IN") && session?.access_token && session.user.id === recipientUserId) {
+            try {
+              await supabase.realtime.setAuth(session.access_token);
+            } catch {
+              // Ignore
+            }
+          } else if (event === "SIGNED_OUT") {
+            setNotifications([]);
+            setUnreadCount(0);
+          }
+        });
+        authListener = authData?.subscription ?? null;
       } catch {
         if (!isCancelled) {
           setStatus("error");
@@ -227,16 +256,23 @@ export function NotificationCenter({ recipientUserId }: NotificationCenterProps)
 
     return () => {
       isCancelled = true;
+      if (authListener) {
+        try {
+          authListener.unsubscribe();
+        } catch {
+          // ignore
+        }
+      }
       if (channel) {
         try {
-          const supabase = getSupabaseBrowserClient(accessToken);
+          const supabase = getSupabaseBrowserClient();
           supabase.removeChannel(channel);
         } catch {
           // ignore cleanup error
         }
       }
     };
-  }, [recipientUserId, fetchNotifications, refreshUnreadCount, accessToken, authLoading]);
+  }, [recipientUserId, fetchNotifications, refreshUnreadCount]);
 
   // Handle outside click to close panel
   useEffect(() => {
@@ -268,14 +304,13 @@ export function NotificationCenter({ recipientUserId }: NotificationCenterProps)
 
   // Mark a single notification as read
   const markAsRead = async (id: string) => {
-    if (!accessToken) return;
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, read_at: n.read_at || new Date().toISOString() } : n))
     );
     setUnreadCount((c) => Math.max(0, c - 1));
 
     try {
-      const supabase = getSupabaseBrowserClient(accessToken);
+      const supabase = getSupabaseBrowserClient();
       await supabase
         .from("notifications")
         .update({ read_at: new Date().toISOString() })
@@ -288,7 +323,6 @@ export function NotificationCenter({ recipientUserId }: NotificationCenterProps)
 
   // Mark all unread notifications as read
   const markAllAsRead = async () => {
-    if (!accessToken) return;
     if (unreadCount === 0 || isMarkingAll) return;
     setIsMarkingAll(true);
 
@@ -297,7 +331,7 @@ export function NotificationCenter({ recipientUserId }: NotificationCenterProps)
     setUnreadCount(0);
 
     try {
-      const supabase = getSupabaseBrowserClient(accessToken);
+      const supabase = getSupabaseBrowserClient();
       await supabase
         .from("notifications")
         .update({ read_at: nowIso })

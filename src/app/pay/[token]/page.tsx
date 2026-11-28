@@ -7,7 +7,6 @@ import { parseInvoiceItems } from "@/lib/invoice-design";
 import { getWalletNetwork } from "@/lib/wallet/networks";
 import { PayerInvoiceFrame } from "@/components/payer-invoice-frame";
 import { PayerInvoiceSheet } from "@/components/payer-invoice-sheet";
-import type { LineItem } from "@/components/payment-success-card";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -54,26 +53,18 @@ function shortAddress(address: string | null): string {
   return address.length > 18 ? `${address.slice(0, 8)}…${address.slice(-6)}` : address;
 }
 
-function formatBaseUnits(amount: string | null, decimals: number | null) {
-  if (!amount || !/^\d+$/.test(amount) || !Number.isInteger(decimals) || decimals === null || decimals < 0 || decimals > 30) return "Amount unavailable";
-  if (decimals === 0) return amount;
-  const padded = amount.padStart(decimals + 1, "0");
-  const whole = padded.slice(0, -decimals);
-  const fraction = padded.slice(-decimals).replace(/0+$/, "");
-  return fraction ? `${whole}.${fraction}` : whole;
-}
-
 export default async function PublicInvoicePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   if (!PUBLIC_TOKEN_PATTERN.test(token)) return unavailablePage("This link is unavailable", "Check that the invoice link is correct, or ask the business for a new one.", "invalid");
 
   const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
   const supabase = await createSupabaseServerClient();
-  const [{ data, error }, contextResult, partyResult, paymentOptionsResult] = await Promise.all([
+  const [{ data, error }, contextResult, partyResult, paymentOptionsResult, receiptsResult] = await Promise.all([
     supabase.rpc("lookup_shared_invoice", { p_token_hash: tokenHash }),
     supabase.rpc("lookup_shared_payment_context", { p_token_hash: tokenHash }),
     supabase.rpc("lookup_shared_invoice_parties", { p_token_hash: tokenHash }),
     supabase.rpc("lookup_shared_payment_networks", { p_token_hash: tokenHash }),
+    supabase.rpc("lookup_shared_payment_receipts", { p_token_hash: tokenHash }),
   ]);
   if (error) return unavailablePage("Invoice details are temporarily unavailable", "We couldn't load this invoice right now.", "error");
   const invoice = data?.[0];
@@ -96,7 +87,6 @@ export default async function PublicInvoicePage({ params }: { params: Promise<{ 
   const destinationNetworks = Array.isArray(paymentOptions?.receiving_networks) ? paymentOptions.receiving_networks : [];
   const destinationNetwork = destinationNetworks[0] ?? paymentContext?.receiving_network ?? null;
   const recipientAddress = paymentOptions?.receiving_address ?? paymentContext?.receiving_address ?? null;
-  const { data: receipts } = await supabase.rpc("lookup_shared_payment_receipts", { p_token_hash: tokenHash });
 
   const status = invoice.status;
   const parties = partyResult.data?.[0] ?? null;
@@ -127,7 +117,7 @@ export default async function PublicInvoicePage({ params }: { params: Promise<{ 
     lineItems: items, subtotalMinor, taxRateBps: invoice.tax_rate_bps, discountMinor: invoice.discount_minor, sellerDetails,
   } : null;
 
-  return <PayerInvoiceFrame checkout={checkout} isPaid={status === "paid"} shareToken={token} paidAt={receipts?.[0]?.issued_at ?? null}>
+  return <PayerInvoiceFrame checkout={checkout} isPaid={status === "paid"} shareToken={token} paidAt={receiptsResult.data?.[0]?.issued_at ?? null}>
     <PayerInvoiceSheet
       invoiceNumber={invoice.invoice_number} status={status} businessName={sellerName} logoUrl={sellerLogo}
       email={sellerEmail} phone={sellerPhone} address={sellerAddress} taxId={sellerTaxId}

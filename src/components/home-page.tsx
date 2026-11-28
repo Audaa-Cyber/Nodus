@@ -16,7 +16,18 @@ import {
 } from "lucide-react";
 import DotMatrixHands from "@/components/dot-matrix-hands";
 
-export function HomePage({ announcementBanner }: { announcementBanner?: { enabled: boolean; text: string } }) {
+export type CmsHomeData = {
+  title?: string | null;
+  content?: {
+    heroTitle?: string;
+    heroDescription?: string;
+    ctaLabel?: string;
+    ctaHref?: string;
+    sections?: { eyebrow?: string; title: string; body: string; ctaLabel?: string; ctaHref?: string }[];
+  } | null;
+};
+
+export function HomePage({ announcementBanner, initialCmsHome }: { announcementBanner?: { enabled: boolean; text: string }; initialCmsHome?: CmsHomeData | null }) {
   const method = "USDC · Arc Testnet";
   const [paymentState, setPaymentState] = useState<"idle" | "processing" | "paid">("idle");
   const [demoPrinted, setDemoPrinted] = useState(false);
@@ -32,18 +43,9 @@ export function HomePage({ announcementBanner }: { announcementBanner?: { enable
   const total = subtotal + tax;
   const formatUsd = (amount: number) => "$" + amount.toFixed(2);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [cmsHome, setCmsHome] = useState<{title:string;content:{heroTitle?:string;heroDescription?:string;ctaLabel?:string;ctaHref?:string;sections?:{eyebrow?:string;title:string;body:string;ctaLabel?:string;ctaHref?:string}[]}} | null>(null);
+  const cmsHome = initialCmsHome ?? null;
   const cmsCtaHref = cmsHome?.content?.ctaHref;
   const safeCmsCtaHref = cmsCtaHref && cmsCtaHref.startsWith("/") && !cmsCtaHref.startsWith("//") ? cmsCtaHref : "/login?next=%2Fdashboard";
-
-  useEffect(() => {
-    let active = true;
-    fetch("/api/cms/public/homepage", { cache: "no-store" })
-      .then((response) => response.ok ? response.json() : null)
-      .then((data) => { if (active && data?.kind === "homepage") setCmsHome(data); })
-      .catch(() => undefined);
-    return () => { active = false; };
-  }, []);
 
   useEffect(() => () => {
     if (paymentTimer.current) clearTimeout(paymentTimer.current);
@@ -239,7 +241,7 @@ export function HomePage({ announcementBanner }: { announcementBanner?: { enable
       {Boolean(cmsHome?.content?.sections?.length) && (
         <section className="cms-managed-sections section-pad" aria-label="Additional Nodus information">
           <div className="shell cms-managed-inner">
-            {cmsHome?.content.sections?.map((section, index) => {
+            {cmsHome?.content?.sections?.map((section, index) => {
               const href = section.ctaHref && section.ctaHref.startsWith("/") && !section.ctaHref.startsWith("//") ? section.ctaHref : null;
               return (
                 <article className="cms-managed-item" key={index}>

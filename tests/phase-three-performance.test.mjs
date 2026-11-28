@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import test from "node:test";
+
+const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+const readDir = (path) => readdir(new URL(path, import.meta.url));
+
+test("payer receipt actions and stamp render immediately without a stepped height gate", async () => {
+  const frame = await read("../src/components/payer-invoice-frame.tsx");
+  const css = await read("../src/app/globals.css");
+
+  assert.doesNotMatch(frame, /setPrinted|\bprinted\b/);
+  assert.doesNotMatch(frame, /for\s*\([^\n]*style\.height/);
+  assert.match(frame, /\{\!paid && checkout && \([\s\S]*?Pay now/);
+  assert.match(frame, /\{paid && \([\s\S]*?Tear & Download/);
+  assert.match(frame, /receipt-advance-stamp[\s\S]*?PAID/);
+  assert.match(frame, /new ResizeObserver\(applySize\)/);
+  assert.match(frame, /paperWindow\.style\.height = `\$\{height\}px`/);
+  assert.match(frame, /stageRef\.current\.style\.minHeight/);
+  assert.match(frame, /capture\(paperRef\.current,/);
+  assert.match(frame, /LazyInvoiceWalletCheckout[\s\S]*onSettled=\{onSettled\}/);
+
+  const paperWindow = css.match(/\.receipt-paper-window \{[^}]+\}/);
+  assert.ok(paperWindow, "receipt paper window keeps its sizing rule");
+  assert.match(paperWindow[0], /overflow: hidden/);
+  assert.match(css, /\.receipt-paper-window\.tearing \{ overflow: visible; \}/);
+  assert.match(css, /\.receipt-paper-capture \{[^}]*animation: receiptPaperEnter \.26s/);
+});
+
+test("homepage marketing content is server-rendered with narrow client islands", async () => {
+  const page = await read("../src/app/page.tsx");
+  const home = await read("../src/components/home-page.tsx");
+  const navigation = await read("../src/components/home-navigation.tsx");
+  const checkout = await read("../src/components/home-checkout-demo.tsx");
+  const hands = await read("../src/components/dot-matrix-hands.tsx");
+  const all = [home, navigation, checkout, hands].join("\n");
+
+  assert.match(page, /<HomePage announcementBanner=\{settings\.announcementBanner\} initialCmsHome=\{initialCmsHome\} \/>/);
+  assert.doesNotMatch(home, /^"use client";/m);
+  assert.match(home, /import \{ HomeNavigation \} from "@\/components\/home-navigation"/);
+  assert.match(home, /import \{ HomeCheckoutDemo \} from "@\/components\/home-checkout-demo"/);
+  assert.match(home, /import DotMatrixHands from "@\/components\/dot-matrix-hands"/);
+  assert.doesNotMatch(home, /useState|useEffect|useRef/);
+
+  assert.match(navigation, /^"use client";/m);
+  assert.match(navigation, /menuOpen/);
+  assert.match(navigation, /event\.key === "Escape"/);
+  assert.match(navigation, /className="menu-toggle"/);
+
+  assert.match(checkout, /^"use client";/m);
+  assert.match(checkout, /className="demo-receipt-card"/);
+  assert.match(checkout, /runDemoPayment/);
+  assert.match(checkout, /tearDemoReceipt/);
+  assert.match(checkout, /downloadReceipt/);
+  assert.match(hands, /^"use client";/m);
+
+  for (const marker of [
+    "cms-managed-sections",
+    "statement-section",
+    "process-section",
+    "business-section",
+    "closing-section",
+    "footer-main",
+    "hands-feature",
+    "data-analytics-cta=\"homepage-primary\"",
+    "data-analytics-cta=\"nav-signup\"",
+    "data-analytics-cta=\"closing-create-account\"",
+    "data-analytics-cta={`homepage-section-${index + 1}`}",
+  ]) {
+    assert.ok(all.includes(marker), `homepage contract preserves ${marker}`);
+  }
+});
+
+test("public CMS reads use tagged unstable_cache plus per-request React cache", async () => {
+  const cms = await read("../src/lib/cms/public.ts");
+
+  assert.match(cms, /import \{ cache \} from "react"/);
+  assert.match(cms, /import \{ unstable_cache \} from "next\/cache"/);
+  assert.match(cms, /unstable_cache\([\s\S]*?tags:\s*\["cms-documents"\][\s\S]*?revalidate:\s*300/);
+  assert.match(cms, /unstable_cache\([\s\S]*?tags:\s*\["cms-settings"\][\s\S]*?revalidate:\s*300/);
+  assert.match(cms, /export const getPublishedCmsDocument = cache\(/);
+  assert.match(cms, /export const getPublishedCmsDocuments = cache\(/);
+  assert.match(cms, /export const getPublicCmsSettings = cache\(/);
+});
+
+test("Studio content and settings mutations invalidate public CMS caches and paths", async () => {
+  const content = await read("../src/app/api/studio/content/route.ts");
+  const settings = await read("../src/app/api/studio/settings/route.ts");
+
+  assert.match(content, /import \{[^}]*revalidatePath[^}]*revalidateTag[^}]*\} from "next\/cache"/);
+  assert.match(content, /export async function POST[\s\S]*?revalidateTag\("cms-documents"\)[\s\S]*?return NextResponse\.json\(\{ ok: true/);
+  assert.match(content, /export async function DELETE[\s\S]*?revalidateTag\("cms-documents"\)[\s\S]*?return NextResponse\.json\(\{ ok: true/);
+  for (const path of ["/", "/features", "/faq", "/updates", "/privacy", "/terms", "/sitemap.xml"]) {
+    assert.ok(content.includes(`revalidatePath("${path}")`), `content mutation revalidates ${path}`);
+  }
+
+  assert.match(settings, /import \{[^}]*revalidatePath[^}]*revalidateTag[^}]*\} from "next\/cache"/);
+  assert.match(settings, /export async function PUT[\s\S]*?revalidateTag\("cms-settings"\)[\s\S]*?return NextResponse\.json\(\{ ok: true/);
+  for (const path of ["/", "/features", "/faq", "/updates", "/privacy", "/terms", "/sitemap.xml"]) {
+    assert.ok(settings.includes(`revalidatePath("${path}")`), `settings mutation revalidates ${path}`);
+  }
+});
+
+test("invoice summary is defined as one SECURITY INVOKER RPC with the exact status filters", async () => {
+  const migrations = await readDir("../supabase/migrations");
+  const files = await Promise.all(migrations.filter((name) => name.endsWith(".sql")).map((name) => read(`../supabase/migrations/${name}`)));
+  const migration = files.find((sql) => sql.includes("get_invoice_summary"));
+
+  assert.ok(migration, "a migration defines get_invoice_summary");
+  assert.match(migration, /create or replace function public\.get_invoice_summary\(\s*p_business_id uuid,\s*p_today date\s*\)/i);
+  assert.match(migration, /security invoker/i);
+  assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id\) as total/i);
+  assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id and status = 'paid'\) as paid/i);
+  assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id and status = 'open' and \(due_date is null or due_date >= p_today\)\) as open/i);
+  assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id and \(status = 'overdue' or \(status = 'open' and due_date < p_today\)\)\) as overdue/i);
+  assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id and status = 'cancelled'\) as cancelled/i);
+  assert.match(migration, /count\(\*\) filter \(where business_id = p_business_id and status = 'draft'\) as draft/i);
+  assert.match(migration, /grant execute on function public\.get_invoice_summary\(uuid, date\) to authenticated;/i);
+
+  const databaseTypes = await read("../src/types/database.ts");
+  assert.match(databaseTypes, /get_invoice_summary:\s*\{\s*Args:\s*\{\s*p_business_id:\s*string;\s*p_today:\s*string;\s*\}/);
+  assert.match(databaseTypes, /total:\s*number;\s*paid:\s*number;\s*open:\s*number;\s*overdue:\s*number;\s*cancelled:\s*number;\s*draft:\s*number/);
+
+  const summary = await read("../src/lib/dashboard/invoice-summary.ts");
+  assert.match(summary, /\.rpc\("get_invoice_summary", \{\s*p_business_id:\s*businessId,\s*p_today:\s*today,?\s*\}\)/);
+  assert.doesNotMatch(summary, /\.from\("invoices"\)/);
+});
+
+test("fonts are self-hosted through next/font and CSS references font variables", async () => {
+  const layout = await read("../src/app/layout.tsx");
+  const globals = await read("../src/app/globals.css");
+  const designs = await Promise.all([
+    read("../src/components/designs/merchant.css"),
+    read("../src/components/designs/payer.css"),
+    read("../src/components/designs/scroll.css"),
+    read("../src/components/designs/integration.css"),
+  ]);
+
+  assert.doesNotMatch(layout, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+  for (const [importName, variable] of [
+    ["DM_Sans", "--font-next-dm-sans"],
+    ["DM_Mono", "--font-next-dm-mono"],
+    ["Inter", "--font-next-inter"],
+    ["Caveat", "--font-next-caveat"],
+    ["Cormorant_Garamond", "--font-next-cormorant-garamond"],
+    ["JetBrains_Mono", "--font-next-jetbrains-mono"],
+  ]) {
+    assert.match(layout, new RegExp(`import \\{ ${importName} \\} from "next/font/google"`));
+    assert.match(layout, new RegExp(`variable: "${variable}"`));
+  }
+  assert.match(layout, /<html lang="en" className=\{fontVariables\}>/);
+  assert.match(layout, /import "\.\/globals\.css";\n\nimport \{ AnalyticsTracker \}/);
+  assert.match(layout, /import "@\/components\/designs\/merchant\.css";\nimport "@\/components\/designs\/payer\.css";\nimport "@\/components\/designs\/scroll\.css";\nimport "@\/components\/designs\/integration\.css";/);
+
+  assert.match(globals, /--font-dm-sans: var\(--font-next-dm-sans/);
+  assert.match(globals, /--font-dm-mono: var\(--font-next-dm-mono/);
+  assert.match(globals, /--font-inter: var\(--font-next-inter/);
+  assert.match(globals, /--font-caveat: var\(--font-next-caveat/);
+  assert.match(globals, /--font-cormorant: var\(--font-next-cormorant-garamond/);
+  assert.match(globals, /--font-jetbrains: var\(--font-next-jetbrains-mono/);
+  assert.doesNotMatch(globals, /fonts\.googleapis\.com|@import url\('https:\/\/fonts/);
+
+  const cssTargets = [globals, ...designs];
+  for (const css of cssTargets) {
+    assert.doesNotMatch(css, /'DM Sans'|"DM Sans"|'DM Mono'|"DM Mono"|'Cormorant Garamond'|"Cormorant Garamond"|'JetBrains Mono'|"JetBrains Mono"|font-family:\s*'Caveat'|font-family:\s*Caveat/);
+    assert.doesNotMatch(css, /font:[^;\n}]*\bInter\b/);
+  }
+  assert.match(globals, /font-family: var\(--font-jetbrains, var\(--mono, monospace\)\)/);
+  assert.match(globals, /font-family: var\(--font-caveat, 'Segoe Print', 'Bradley Hand', cursive\) !important/g);
+});

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isServerSupabaseConfigured } from "@/config/env.server";
 import { circleTestnetUsdcNetworks } from "@/lib/wallet/networks";
+import { supportsUsdcInvoiceCurrency } from "@/lib/payments/settlement-policy";
 import { CircleQuoteValidationError, validateCircleSignedQuote } from "@/lib/server/circle-quote-validation";
 import type { Json } from "@/types/database";
 
@@ -106,7 +107,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   if (contextError || optionsError || !context || !destinationAddress
       || !Array.isArray(availableDestinationNetworks) || !availableDestinationNetworks.includes(destinationNetwork)
       || !["open", "overdue"].includes(context.invoice_status)
-      || String(context.currency).toUpperCase() !== "USD") {
+      || !supportsUsdcInvoiceCurrency(String(context.currency))) {
     return NextResponse.json({ error: "invoice_unavailable" }, { status: 404 });
   }
   const amountBaseUnits = (BigInt(context.amount_minor) * 10_000n).toString();

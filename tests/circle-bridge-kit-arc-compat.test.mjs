@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import { Blockchain, BridgeKit } from "@circle-fin/bridge-kit";
 import { AppKit } from "@circle-fin/app-kit";
+
+test("the CommonJS App Kit entrypoint loads and retains Arc source-fee support", () => {
+  const require = createRequire(import.meta.url);
+  const { AppKit: CommonJsAppKit } = require("@circle-fin/app-kit");
+  const chains = new CommonJsAppKit().getSupportedChains("bridge", { sourceFeeSupported: true });
+  assert.ok(chains.some(chain => chain.chain === "Arc_Testnet"));
+});
 
 test("installed Circle Bridge Kit and App Kit enable Arc upfront fees without dropping existing source networks", () => {
   const sdkSurfaces = [

@@ -119,6 +119,10 @@ export default function DotMatrixHands() {
 
       ctx.lineWidth = .65;
       ctx.strokeStyle = "rgba(255, 255, 255, .52)";
+      const alphaBucketCount = 8;
+      const alphaPaths = Array.from({ length: alphaBucketCount }, () => new Path2D());
+      const alphaTotals = new Float64Array(alphaBucketCount);
+      const alphaCounts = new Uint32Array(alphaBucketCount);
       for (let j = 0; j < rows; j++) {
         const leftMix = mixAt(t, 7.1, 17.2, 2.1);
         const rightMix = mixAt(t, 3.1, 12.8, 2.1);
@@ -153,12 +157,22 @@ export default function DotMatrixHands() {
           const alpha = build * (1 - dissolve);
           if (alpha <= .015) continue;
 
-          ctx.beginPath();
-          ctx.arc((i + .5) * step, (j + .5) * rowStep, step * .43 * (level === .25 ? .42 : level), 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-          ctx.fill();
-          ctx.stroke();
+          const x = (i + .5) * step;
+          const y = (j + .5) * rowStep;
+          const radius = step * .43 * (level === .25 ? .42 : level);
+          const bucket = Math.min(alphaBucketCount - 1, Math.floor(alpha * alphaBucketCount));
+          const path = alphaPaths[bucket];
+          path.moveTo(x + radius, y);
+          path.arc(x, y, radius, 0, Math.PI * 2);
+          alphaTotals[bucket] += alpha;
+          alphaCounts[bucket] += 1;
         }
+      }
+      for (let bucket = 0; bucket < alphaBucketCount; bucket++) {
+        if (!alphaCounts[bucket]) continue;
+        ctx.fillStyle = `rgba(255, 255, 255, ${alphaTotals[bucket] / alphaCounts[bucket]})`;
+        ctx.fill(alphaPaths[bucket]);
+        ctx.stroke(alphaPaths[bucket]);
       }
       if (!reduced && !document.hidden && inView) raf = requestAnimationFrame(render);
     };

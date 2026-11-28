@@ -19,12 +19,12 @@ async function patchPackage(packageName, expectedVersion, files) {
     const end = start < 0 ? -1 : contents.indexOf("\n]);", start);
     if (start < 0 || end < 0) throw new Error(`Could not safely locate the source-fee allowlist in ${packageName}/${fileName}.`);
     const allowlist = contents.slice(start, end);
-    const chainEnum = packageName === "bridge-kit" && fileName.endsWith(".cjs")
+    const chainEnum = allowlist.includes("    exports.Blockchain.Optimism_Sepolia,")
       ? "exports.Blockchain."
       : "Blockchain.";
     const expectedEntry = `    ${chainEnum}Arc_Testnet,`;
     if (allowlist.includes(expectedEntry)) continue;
-    const incorrectEntry = packageName === "bridge-kit" && fileName.endsWith(".cjs")
+    const incorrectEntry = chainEnum === "exports.Blockchain."
       ? "    Blockchain.Arc_Testnet,"
       : "    exports.Blockchain.Arc_Testnet,";
     if (allowlist.includes(incorrectEntry)) {
