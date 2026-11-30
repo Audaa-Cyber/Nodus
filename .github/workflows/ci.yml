@@ -3,7 +3,7 @@ name: Nodus CI
 on:
   push:
     branches:
-      - feat/workos-multichain-checkout
+      - main
   pull_request:
     branches:
       - main
@@ -17,10 +17,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NEXT_PUBLIC_APP_URL: http://localhost:3000
-      NEXT_PUBLIC_WORKOS_REDIRECT_URI: http://localhost:3000/auth/callback
-      WORKOS_CLIENT_ID: client_ci_placeholder
-      WORKOS_COOKIE_PASSWORD: ci-only-cookie-password-0123456789012345
-      WORKOS_ISSUER: https://api.workos.com/user_management/client_ci_placeholder
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
       NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_ci_placeholder
       SUPABASE_SERVICE_ROLE_KEY: ci-only-service-role-placeholder
