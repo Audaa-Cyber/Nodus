@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 let progress;
+let verificationMessage;
 try {
-  ({ paymentProgress: progress } = await import("../src/components/wallet/payer-progress.ts"));
+  ({ paymentProgress: progress, paymentVerificationMessage: verificationMessage } = await import("../src/components/wallet/payer-progress.ts"));
 } catch {
   // The first run verifies that the new state adapter is still missing.
 }
@@ -47,4 +48,25 @@ test("broadcasting without a transaction reference cannot imply wallet approval"
 
 test("direct payment recovery skips allowance but cannot imply a submitted transfer", () => {
   assert.equal(progress({ stage: "verifying", depositTxHash: null, approvalTxHash: null, direct: true }).current, 1);
+});
+
+test("verification progress preserves the server RPC failure instead of claiming confirmations are pending", () => {
+  assert.equal(typeof verificationMessage, "function");
+  const message = "NODUS cannot reach the blockchain verification service. Do not submit another payment.";
+  assert.equal(verificationMessage({ providerProgress: { message } }), message);
+});
+
+test("verification progress only claims block confirmations when the server confirms that state", () => {
+  assert.equal(typeof verificationMessage, "function");
+  assert.equal(verificationMessage({ waitingForFinality: true }), "Waiting for destination block confirmations.");
+  assert.doesNotMatch(verificationMessage({}), /block confirmations|no action is needed/i);
+  assert.match(verificationMessage({}), /do not submit another payment/i);
+});
+
+test("verification progress safely ignores malformed provider messages", () => {
+  assert.equal(typeof verificationMessage, "function");
+  for (const message of [null, {}, 42, " "]) {
+    assert.equal(typeof verificationMessage({ providerProgress: { message } }), "string");
+    assert.match(verificationMessage({ providerProgress: { message } }), /verifying destination settlement/i);
+  }
 });

@@ -362,3 +362,24 @@ test("cross-chain payment cannot report paid when durable reconciliation fails",
   assert.equal(invoiceStatus, "open");
   assert.ok(rpcCalls.find((call) => call.fn === "record_payment_reconciliation"));
 });
+
+for (const direct of [false, true]) {
+  test(`${direct ? "direct" : "cross-chain"} RPC outage stays unpaid and returns an actionable verification message`, async () => {
+    if (direct) directFixture(); else resetFixtures();
+    const error = new Error("HTTP request failed. URL: https://unreachable.example/private-api-key", {
+      cause: new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }) }),
+    });
+    if (direct) directError = error; else mockDestVerifyError = error;
+    const response = await invoke();
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.pending, true);
+    assert.equal(data.recoveryRequired, false);
+    assert.equal(data.failureCode, "verification_rpc_unavailable");
+    assert.match(data.providerProgress.message, /cannot reach.*verification/i);
+    assert.match(data.providerProgress.message, /do not submit another payment/i);
+    assert.doesNotMatch(JSON.stringify(data), /unreachable\.example|private-api-key/);
+    assert.equal(invoiceStatus, "open");
+    assert.equal(rpcCalls.some((call) => call.fn === "record_payment_reconciliation"), false);
+  });
+}

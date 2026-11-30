@@ -13,3 +13,14 @@ export function paymentProgress({ stage, depositTxHash, approvalTxHash, direct }
     allowanceRequired: !direct,
   };
 }
+
+export function paymentVerificationMessage({ providerProgress, waitingForFinality }: {
+  providerProgress?: { message?: unknown };
+  waitingForFinality?: boolean;
+}) {
+  const message = providerProgress?.message;
+  if (typeof message === "string" && message.trim()) return message;
+  return waitingForFinality
+    ? "Waiting for destination block confirmations."
+    : "NODUS saved the transaction and is independently verifying destination settlement. Do not submit another payment.";
+}

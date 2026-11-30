@@ -36,7 +36,7 @@ test("Step 1: Arc Testnet chain configuration conforms to Circle specifications"
   assert.equal(arcTestnetChain.nativeCurrency.name, "USDC");
   assert.equal(arcTestnetChain.nativeCurrency.symbol, "USDC");
   assert.equal(arcTestnetChain.nativeCurrency.decimals, 18);
-  assert.equal(arcTestnetChain.rpcUrls.default.http[0], "https://rpc.testnet.arc.network");
+  assert.equal(arcTestnetChain.rpcUrls.default.http[0], "https://rpc.testnet.arc.io");
   assert.equal(arcTestnetChain.blockExplorers?.default?.url, "https://testnet.arcscan.app");
 
   // Included in evmWalletChains

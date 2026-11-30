@@ -20,7 +20,7 @@ const transferAbi = parseAbi(["event Transfer(address indexed from,address index
 const HASH = /^0x[0-9a-fA-F]{64}$/;
 
 const DEFAULT_SETTLEMENT_RPC_URLS: Record<string, string> = {
-  "arc-testnet": "https://rpc.testnet.arc.network",
+  "arc-testnet": "https://rpc.testnet.arc.io",
 };
 
 const DEFAULT_SETTLEMENT_CONFIRMATIONS: Record<string, number> = {

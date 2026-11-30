@@ -36,6 +36,14 @@ function classifyError(error: unknown): {
       sanitizedMessage: "Settlement verification RPC endpoint or confirmation count is not configured by operator.",
     };
   }
+  if (/http request failed|fetch failed|enotfound|eai_again|getaddrinfo/i.test(message)) {
+    return {
+      isTransient: true,
+      isOperatorConfig: false,
+      failureCode: "verification_rpc_unavailable",
+      sanitizedMessage: "NODUS cannot reach the blockchain verification service. Your transaction is saved; do not submit another payment. Verification will retry automatically.",
+    };
+  }
   if (isPendingOrTransientError(error)) {
     return {
       isTransient: true,
@@ -230,7 +238,12 @@ export async function GET(
         });
       } catch (directErr) {
         if (isPendingOrTransientError(directErr)) {
-          return NextResponse.json({ attempt: publicAttempt(attempt), pending: true, verifying: true });
+          const { failureCode, sanitizedMessage } = classifyError(directErr);
+          return NextResponse.json({
+            attempt: publicAttempt(attempt), pending: true, verifying: true, recoveryRequired: false,
+            failureCode,
+            providerProgress: { provider: "circle_direct", message: sanitizedMessage },
+          });
         }
         await saveRecovery(supabaseAdmin, id, "MANUAL_REVIEW");
         return NextResponse.json({

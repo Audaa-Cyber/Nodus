@@ -23,6 +23,7 @@ export function ExecutiveLoginCard({ initialMode = "signin" }: { initialMode?: "
   const [fullName, setFullName] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const dotCanvasRef = useRef<HTMLCanvasElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
 
   const togglePasswordVisibility = () => {
@@ -61,6 +62,124 @@ export function ExecutiveLoginCard({ initialMode = "signin" }: { initialMode?: "
       ? { message: "Google sign-in could not be completed. Please try again or use email and password.", type: "error" }
       : null
   );
+
+  // Autonomous Dot-Matrix Background Animation (Zero Cursor Dependency)
+  useEffect(() => {
+    const dotCanvas = dotCanvasRef.current;
+    if (!dotCanvas) return;
+    const ctx = dotCanvas.getContext("2d");
+    if (!ctx) return;
+
+    let animFrameId = 0;
+    let gridPoints: { x: number; y: number; c: number; r: number; radialDist: number; phase: number }[] = [];
+    let canvasW = 0;
+    let canvasH = 0;
+    const dotSpacing = 28;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const rebuildDotGrid = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvasW = window.innerWidth;
+      canvasH = window.innerHeight;
+      dotCanvas.width = canvasW * dpr;
+      dotCanvas.height = canvasH * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const cols = Math.ceil(canvasW / dotSpacing) + 1;
+      const rows = Math.ceil(canvasH / dotSpacing) + 1;
+      const centerCol = cols / 2;
+      const centerRow = rows / 2;
+
+      gridPoints = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const dc = c - centerCol;
+          const dr = r - centerRow;
+          const radialDist = Math.sqrt(dc * dc + dr * dr);
+          const shimmerSeed = Math.sin(c * 12.9898 + r * 78.233) * 43758.5453;
+          const phase = (shimmerSeed - Math.floor(shimmerSeed)) * Math.PI * 2;
+          gridPoints.push({
+            x: c * dotSpacing,
+            y: r * dotSpacing,
+            c,
+            r,
+            radialDist,
+            phase,
+          });
+        }
+      }
+    };
+
+    const drawFrame = (timestamp: number) => {
+      ctx.clearRect(0, 0, canvasW, canvasH);
+
+      const t = timestamp * 0.0028;
+      const isDark = document.documentElement.getAttribute("data-theme") === "light-dark";
+      const baseRGB = isDark ? "148, 163, 184" : "100, 116, 139";
+      const activeRGB = isDark ? "248, 250, 252" : "15, 23, 42";
+
+      const len = gridPoints.length;
+      for (let i = 0; i < len; i++) {
+        const pt = gridPoints[i];
+
+        const radialWave = Math.sin(pt.radialDist * 0.42 - t * 1.35);
+        const diagWave = Math.cos((pt.c * 0.25 + pt.r * 0.25) - t * 0.9);
+        const nodeTwinkle = Math.sin(t * 1.9 + pt.phase);
+
+        const composite = radialWave * 0.45 + diagWave * 0.35 + nodeTwinkle * 0.2;
+        const norm = (composite + 1) * 0.5;
+
+        const radius = 0.75 + norm * 1.1;
+        const alpha = 0.08 + norm * 0.28;
+
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+        ctx.fillStyle =
+          norm > 0.65
+            ? `rgba(${activeRGB}, ${alpha.toFixed(3)})`
+            : `rgba(${baseRGB}, ${alpha.toFixed(3)})`;
+        ctx.fill();
+      }
+    };
+
+    const renderDotMatrix = (timestamp: number) => {
+      if (document.hidden) return;
+      drawFrame(timestamp);
+      if (!reducedMotion) {
+        animFrameId = requestAnimationFrame(renderDotMatrix);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(animFrameId);
+        animFrameId = 0;
+      } else if (!reducedMotion && !animFrameId) {
+        animFrameId = requestAnimationFrame(renderDotMatrix);
+      }
+    };
+
+    const handleResize = () => {
+      rebuildDotGrid();
+      if (reducedMotion) drawFrame(0);
+    };
+
+    window.addEventListener("resize", handleResize);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    rebuildDotGrid();
+
+    if (reducedMotion) {
+      drawFrame(0);
+    } else {
+      animFrameId = requestAnimationFrame(renderDotMatrix);
+    }
+
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      cancelAnimationFrame(animFrameId);
+    };
+  }, []);
 
   useEffect(() => {
     if (statusBanner?.type === "success" && isSignUp) {
@@ -136,6 +255,9 @@ export function ExecutiveLoginCard({ initialMode = "signin" }: { initialMode?: "
 
   return (
     <div className="login-executive-page bg-grid selection:bg-slate-500 selection:text-white">
+      {/* Autonomous Dot-Matrix Background */}
+      <canvas id="dotMatrixCanvas" ref={dotCanvasRef} aria-hidden="true" />
+
       <main id="cardStage" className="fixed-center-stage">
         <div className="card-perspective w-full">
           <section

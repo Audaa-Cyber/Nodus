@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useAccount, useSendTransaction, useSwitchChain } from "wagmi";
 import { formatBaseUnits, formatMoney } from "@/lib/invoices";
 import { PayerIcon } from "@/components/payer-design-icons";
-import { paymentProgress } from "./payer-progress";
+import { paymentProgress, paymentVerificationMessage } from "./payer-progress";
 import { lockPayerDialogBackground, trapPayerDialogFocus } from "./payer-dialog";
 import { createIdempotencyKey } from "@/lib/idempotency-key";
 import { evmWalletChains, getWalletNetwork, shortenHex } from "@/lib/wallet/networks";
@@ -739,7 +739,10 @@ export function LivePaymentFlow({
           `/api/pay/${encodeURIComponent(shareToken)}/attempt/${attemptId}/status`,
           { cache: "no-store", signal: AbortSignal.timeout(10000) }
         );
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!cancelled) setStatusMessage("NODUS could not check settlement right now. Your saved transaction will be checked again; do not submit another payment.");
+          return;
+        }
 
         const data = await res.json();
         if (cancelled) return;
@@ -801,7 +804,7 @@ export function LivePaymentFlow({
             setApprovalTxHash(data.attempt.circle_approval_tx_hash);
           }
           setRecoveryRequired(Boolean(data.recoveryRequired));
-          setStatusMessage("NODUS saved the transaction and is independently verifying destination settlement. No action is needed.");
+          setStatusMessage(paymentVerificationMessage(data));
         } else if (data.attempt?.circle_approval_tx_hash) {
           setSourceTransactionReferenceMissing(true);
           setRecoveryRequired(true);
@@ -821,7 +824,7 @@ export function LivePaymentFlow({
           setRecoveryRequired(data.recoveryRequired);
         }
       } catch {
-        // Transient network error in polling - retry next interval
+        if (!cancelled) setStatusMessage("NODUS could not reach the verification service. Your saved transaction will be checked again; do not submit another payment.");
       } finally {
         checking = false;
       }
@@ -866,7 +869,6 @@ export function LivePaymentFlow({
   }, [showModal, processing]);
   const amountLabel = formatMoney(amountMinor, currency);
   const actionLabel = circleQuote ? `Authorize payment (${circleQuote.totalDebit} USDC)` : "Get Circle quote";
-  const destinationLabel = getWalletNetwork(selectedRoute?.destinationNetwork ?? destinationNetwork)?.label ?? "destination network";
 
   return <>
     <section className="dock" aria-label="Payment console">
@@ -885,7 +887,7 @@ export function LivePaymentFlow({
           <ol className="st">{[
             { title: "USDC ERC-20 allowance", detail: progress.allowanceRequired ? approvalTxHash ? `Approval submitted ${shortenHex(approvalTxHash, { prefix: 10, suffix: 8 })}` : "Awaiting wallet approval if allowance is required" : "Allowance is not required for a direct USDC transfer" },
             { title: "Submitting USDC payment", detail: depositTxHash ? `Tx ${shortenHex(depositTxHash, { prefix: 10, suffix: 8 })}` : selectedRoute?.provider === "circle_direct" ? "Awaiting direct USDC payment authorization" : "Awaiting Circle CCTP burn authorization" },
-            { title: "Verifying on-chain settlement and destination receipt", detail: depositTxHash ? `Waiting for block confirmations on ${destinationLabel}` : "Waiting for a submitted payment transaction" },
+            { title: "Verifying on-chain settlement and destination receipt", detail: depositTxHash ? statusMessage || "Independently verifying destination settlement." : "Waiting for a submitted payment transaction" },
           ].map((step, index) => <li className={index < progress.current ? "ok" : index === progress.current ? "act" : ""} aria-current={index === progress.current ? "step" : undefined} key={step.title}><span className="mk">{index < progress.current ? <PayerIcon name="check" /> : <span aria-hidden="true">{index + 1}</span>}</span><div><b>{step.title}</b><span>{step.detail}</span></div></li>)}</ol>
           <div className="bar"><i style={{ width: Math.min(100, progress.current / 3 * 100) + "%" }} /></div>
           {statusMessage && <p className="wallet-inline-status" role="status">{statusMessage}</p>}
