@@ -8,8 +8,8 @@ const styles = await readFile(new URL("../src/app/globals.css", import.meta.url)
 
 test("expired quotes are cleared, route discovery refreshes once per stale route, and the payer can request a new quote", () => {
   assert.match(flow, /if \(!Number\.isFinite\(expiresAt\) \|\| expiresAt <= Date\.now\(\)\) \{[\s\S]*?setCircleQuote\(null\);[\s\S]*?lastExpiredRouteRefresh\.current === expiredRouteKey[\s\S]*?await fetchRoutes\(\);/);
-  assert.match(flow, /Route information refreshed\. Request a fresh Circle quote to continue\./);
-  assert.match(flow, /circleQuote\s*\? `Authorize payment \(\$\{circleQuote\.totalDebit\} USDC\)`\s*: "Get Circle quote"/);
+  assert.match(flow, /Route information refreshed\. Review the updated amounts, then approve the payment\./);
+  assert.match(flow, /const actionLabel = "Approve & Pay"/);
   assert.match(flow, /const quoteExpiresAt = circleQuote\?\.expiresAt \?\? selectedRoute\?\.quoteExpiresAt/);
 });
 
@@ -100,7 +100,7 @@ test("Circle quote expiry metadata survives checkout preparation and reaches att
   assert.match(flow, /const quoteExpiryMode = quoteSnapshot\.quoteExpiryMode/);
   assert.match(flow, /const quoteExpiresAtBlock = quoteSnapshot\.quoteExpiresAtBlock/);
   assert.match(flow, /quoteExpiryMode,\s*\.\.\.\(quoteExpiryMode === "BLOCK_NUMBER" \? \{ quoteExpiresAtBlock: quoteExpiresAtBlock as number \} : \{\}\)/);
-  assert.match(flow, /quoteExpiryMode: circleQuote\.quoteExpiryMode/);
-  assert.match(flow, /quoteExpiresAtBlock: circleQuote\.quoteExpiresAtBlock/);
+  assert.match(flow, /quoteExpiryMode: preparedQuote\.quoteExpiryMode/);
+  assert.match(flow, /quoteExpiresAtBlock: preparedQuote\.quoteExpiresAtBlock/);
   assert.match(flow, /process\.env\.NODE_ENV === "development" && typeof attemptData\.reason === "string"/);
 });

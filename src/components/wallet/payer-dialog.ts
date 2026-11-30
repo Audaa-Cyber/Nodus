@@ -2,7 +2,7 @@ const backgroundLocks = new WeakMap<HTMLElement, { count: number; original: bool
 
 /** Keep both dialogs' locks until the last owner releases them. */
 export function lockPayerDialogBackground(dialog: HTMLElement) {
-  const elements = Array.from(dialog.closest("main")?.querySelectorAll<HTMLElement>("article.sheet, section.dock") ?? []);
+  const elements = Array.from(dialog.closest("main")?.querySelectorAll<HTMLElement>("article.sheet, article.receipt-sheet, .receipt-controls, section.dock") ?? []);
   for (const element of elements) {
     const lock = backgroundLocks.get(element) ?? { count: 0, original: element.inert };
     lock.count += 1;

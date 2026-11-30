@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useAccount, useSendTransaction, useSwitchChain } from "wagmi";
+import { useAccount, useSendTransaction } from "wagmi";
 import { formatBaseUnits, formatMoney } from "@/lib/invoices";
 import { PayerIcon } from "@/components/payer-design-icons";
 import { paymentProgress, paymentVerificationMessage } from "./payer-progress";
@@ -9,7 +9,7 @@ import { lockPayerDialogBackground, trapPayerDialogFocus } from "./payer-dialog"
 import { createIdempotencyKey } from "@/lib/idempotency-key";
 import { evmWalletChains, getWalletNetwork, shortenHex } from "@/lib/wallet/networks";
 import { getCircleChain } from "@/lib/server/circle";
-import { isMobileWalletBrowser, setWalletConnectSessionDefaultChain } from "@/lib/wallet/rabby-mobile-handoff";
+import { useCheckoutNetwork } from "./use-checkout-network";
 import { createPublicClient, custom, formatEther, http, parseAbi } from "viem";
 import { executeDirectUsdc } from "@/lib/payments/direct-execution";
 import { assertFreshCircleExecutionReservation, executeCircleBridgeAfterFreshReservation } from "@/lib/payments/circle-execution-reservation";
@@ -24,6 +24,8 @@ import { createPaymentReferenceWriter } from "@/lib/payments/payment-reference-p
 import type { BridgeResult } from "@circle-fin/app-kit";
 
 interface LivePaymentFlowProps {
+  reviewRequest?: number;
+  optionsOpen?: boolean;
   dockDetails?: ReactNode;
   onExecutionStateChange?: (locked: boolean) => void;
   shareToken: string;
@@ -71,6 +73,8 @@ function isWalletUserRejection(error: unknown, seen = new Set<object>()): boolea
 }
 
 export function LivePaymentFlow({
+  reviewRequest = 0,
+  optionsOpen = false,
   shareToken,
   invoiceNumber,
   amountMinor,
@@ -82,12 +86,14 @@ export function LivePaymentFlow({
   dockDetails,
   onExecutionStateChange,
 }: LivePaymentFlowProps) {
-  const { chainId: evmChainId, connector } = useAccount();
-  const { switchChainAsync, isPending: isSwitchingChain } = useSwitchChain();
+  const { connector } = useAccount();
+  const { switchNetwork, isSwitchingChain } = useCheckoutNetwork();
   const { sendTransactionAsync, isPending: isSendingTx } = useSendTransaction();
 
   const [showDetails, setShowDetails] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const authorizationPending = useRef(false);
+  useEffect(() => { if (reviewRequest > 0) setShowDetails(true); }, [reviewRequest]);
   const [routes, setRoutes] = useState<StandardizedRouteQuote[]>([]);
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   const [loadingRoutes, setLoadingRoutes] = useState(false);
@@ -207,9 +213,23 @@ export function LivePaymentFlow({
 
   // 3. Execution handler
   async function handleAuthorizePayment() {
+    if (authorizationPending.current) return;
+    authorizationPending.current = true;
+    try {
+      await executePayment();
+    } finally {
+      authorizationPending.current = false;
+      executionLock.current = false;
+    }
+  }
+
+  async function executePayment() {
     if (!selectedRoute || !selectedAsset || !activeAddress || executionLock.current || attemptId) return;
 
-    if (selectedRoute.provider === "circle_cctp" && !circleQuote) {
+    executionLock.current = true;
+    ++routeRequest.current;
+    let preparedQuote = circleQuote;
+    if (selectedRoute.provider === "circle_cctp" && !preparedQuote) {
       setStage("authorizing");
       setStatusMessage("Checking the server verified Circle quote and source-chain balances…");
       try {
@@ -229,13 +249,7 @@ export function LivePaymentFlow({
             `Circle App Kit ${sourceNetwork.label} source-fee support is not loaded. Restart the NODUS server to apply its Arc compatibility patch, then request a fresh quote. No payment attempt was reserved.`,
           );
         }
-        const walletConnectChainAligned = connector.id === "walletConnect" && isMobileWalletBrowser()
-          ? await setWalletConnectSessionDefaultChain(connector, sourceChain.id, activeAddress)
-          : false;
-        if (evmChainId !== sourceChain.id && !walletConnectChainAligned) {
-          setStatusMessage(`Switch to ${sourceNetwork.label} to check the source wallet balance.`);
-          await switchChainAsync({ chainId: sourceChain.id });
-        }
+        await switchNetwork(sourceChain.id, false);
         const quoteSnapshot = selectedRoute.quoteSnapshot;
         const signedQuote = quoteSnapshot.quote;
         const amountReceived = quoteSnapshot.amountReceived;
@@ -316,7 +330,7 @@ export function LivePaymentFlow({
           throw new Error("Insufficient " + sourceNetwork.label + " " + sourceChain.nativeCurrency.symbol + " for estimated bridge gas.");
         }
 
-        setCircleQuote({
+        preparedQuote = {
           quote: signedQuote,
           amountReceived,
           feeTotal,
@@ -326,11 +340,9 @@ export function LivePaymentFlow({
           quoteExpiryMode,
           ...(quoteExpiryMode === "BLOCK_NUMBER" ? { quoteExpiresAtBlock: quoteExpiresAtBlock as number } : {}),
           gasWei: estimatedGasWei.toString(),
-        });
-        setStage("idle");
+        };
+        setCircleQuote(preparedQuote);
         setFlowError("");
-        setStatusMessage("Quote ready. Review the amount and Circle fees, then authorize the payment.");
-        return;
       } catch (err) {
         setStage("error");
         setFlowError(err instanceof Error ? err.message : "Circle quote request failed.");
@@ -339,7 +351,7 @@ export function LivePaymentFlow({
     }
 
     // Check expiry
-    const expiresAt = circleQuote ? Date.parse(circleQuote.expiresAt) : new Date(selectedRoute.quoteExpiresAt).getTime();
+    const expiresAt = preparedQuote ? Date.parse(preparedQuote.expiresAt) : new Date(selectedRoute.quoteExpiresAt).getTime();
     if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
       const expiredRouteKey = `${selectedRoute.id}:${selectedRoute.quoteExpiresAt}`;
       setCircleQuote(null);
@@ -351,9 +363,11 @@ export function LivePaymentFlow({
         return;
       }
       lastExpiredRouteRefresh.current = expiredRouteKey;
+      executionLock.current = false;
       await fetchRoutes();
+      setStage("idle");
       setFlowError("");
-      setStatusMessage("Route information refreshed. Request a fresh Circle quote to continue.");
+      setStatusMessage("Route information refreshed. Review the updated amounts, then approve the payment.");
       return;
     }
 
@@ -383,14 +397,12 @@ export function LivePaymentFlow({
           || (await connector.getAccounts())[0]?.toLowerCase() !== activeAddress.toLowerCase()) {
           throw new Error("Wallet account or network changed. Refresh the payment route before authorizing.");
         }
-      } else if (targetChainId && evmChainId !== targetChainId) {
-        const walletConnectChainAligned = connector?.id === "walletConnect" && isMobileWalletBrowser()
-          ? await setWalletConnectSessionDefaultChain(connector, targetChainId, activeAddress)
-          : false;
-        if (!walletConnectChainAligned) {
-          setStatusMessage(`Please switch your wallet to ${sourceNetworkObj.label}…`);
-          await switchChainAsync({ chainId: targetChainId, ...(connector ? { connector } : {}) });
-        }
+      } else if (targetChainId) {
+        setStatusMessage(`Checking your wallet network for ${sourceNetworkObj.label}…`);
+        await switchNetwork(targetChainId, false);
+      }
+      if (!connector || (await connector.getAccounts())[0]?.toLowerCase() !== activeAddress.toLowerCase()) {
+        throw new Error("Wallet account changed. Refresh the payment route before authorizing.");
       }
 
       // Prepare SDK dependencies before reserving a one-shot execution.
@@ -417,18 +429,18 @@ export function LivePaymentFlow({
           recipientAddress: selectedRoute.recipientAddress,
           depositAddress: selectedRoute.depositAddress,
           depositMemo: selectedRoute.depositMemo,
-          requestedAmount: circleQuote && selectedRoute.provider === "circle_cctp"
-            ? usdcToBaseUnits(circleQuote.totalDebit)
+          requestedAmount: preparedQuote && selectedRoute.provider === "circle_cctp"
+            ? usdcToBaseUnits(preparedQuote.totalDebit)
             : selectedRoute.requestedAmount,
           expectedReceivedAmount: selectedRoute.expectedReceivedAmount,
-          quoteExpiresAt: circleQuote?.expiresAt ?? selectedRoute.quoteExpiresAt,
-          quoteSnapshot: circleQuote && selectedRoute.provider === "circle_cctp" ? {
-            type: "circle_cctp", quote: circleQuote.quote,
-            amountReceived: circleQuote.amountReceived, feeTotal: circleQuote.feeTotal,
-            feeItems: circleQuote.feeItems, totalDebit: circleQuote.totalDebit,
-            quoteExpiryMode: circleQuote.quoteExpiryMode,
-            ...(circleQuote.quoteExpiryMode === "BLOCK_NUMBER"
-              ? { quoteExpiresAtBlock: circleQuote.quoteExpiresAtBlock } : {}),
+          quoteExpiresAt: preparedQuote?.expiresAt ?? selectedRoute.quoteExpiresAt,
+          quoteSnapshot: preparedQuote && selectedRoute.provider === "circle_cctp" ? {
+            type: "circle_cctp", quote: preparedQuote.quote,
+            amountReceived: preparedQuote.amountReceived, feeTotal: preparedQuote.feeTotal,
+            feeItems: preparedQuote.feeItems, totalDebit: preparedQuote.totalDebit,
+            quoteExpiryMode: preparedQuote.quoteExpiryMode,
+            ...(preparedQuote.quoteExpiryMode === "BLOCK_NUMBER"
+              ? { quoteExpiresAtBlock: preparedQuote.quoteExpiresAtBlock } : {}),
           } : selectedRoute.quoteSnapshot,
           senderAddress: activeAddress,
         }),
@@ -591,7 +603,7 @@ export function LivePaymentFlow({
               },
               amount: (amountMinor / 100).toFixed(2),
               token: "USDC",
-              quote: circleQuote?.quote,
+              quote: preparedQuote?.quote,
               config: {
                 feePayment: "source",
                 ...(getCircleChain(selectedRoute.sourceNetwork, true)?.supportsFastTransfer === false
@@ -845,7 +857,7 @@ export function LivePaymentFlow({
     stage === "verifying";
 
   const processing = stage === "authorizing" || stage === "broadcasting" || stage === "verifying" || stage === "settled";
-  const showModal = showDetails || processing;
+  const showModal = processing || (showDetails && !optionsOpen);
   const progress = paymentProgress({ stage, depositTxHash, approvalTxHash, direct: selectedRoute?.provider === "circle_direct" });
   const executionLocked = busy || Boolean(attemptId && stage !== "settled");
   useEffect(() => { onExecutionStateChange?.(executionLocked); }, [executionLocked, onExecutionStateChange]);
@@ -868,13 +880,13 @@ export function LivePaymentFlow({
     };
   }, [showModal, processing]);
   const amountLabel = formatMoney(amountMinor, currency);
-  const actionLabel = circleQuote ? `Authorize payment (${circleQuote.totalDebit} USDC)` : "Get Circle quote";
+  const actionLabel = "Approve & Pay";
 
   return <>
-    <section className="dock" aria-label="Payment console">
+    <section hidden={optionsOpen} className="dock" aria-label="Payment console">
       {dockDetails}
-      <button className="cta" type="button" disabled={executionLocked || !selectedRoute || Boolean(routesError)} onClick={() => { setShowDetails(true); void handleAuthorizePayment(); }}>
-        <PayerIcon name="lock" /><span>{loadingRoutes ? "Checking payment routes…" : stage === "verifying" ? "Verifying settlement…" : stage === "authorizing" || stage === "broadcasting" ? "Authorizing payment…" : `Approve & Pay ${amountLabel} USDC (Escrow)`}</span>
+      <button className="cta" type="button" disabled={executionLocked || !selectedRoute || Boolean(routesError)} onClick={() => setShowDetails(true)}>
+        <PayerIcon name="lock" /><span>{loadingRoutes ? "Checking payment routes…" : stage === "verifying" ? "Verifying settlement…" : stage === "authorizing" || stage === "broadcasting" ? "Authorizing payment…" : `Review payment ${amountLabel}`}</span>
       </button>
     </section>
     {routesError && !showModal && <p role="alert" className="wallet-error">{routesError} <button type="button" className="tg" onClick={() => void fetchRoutes()}>Retry discovery</button></p>}
@@ -981,6 +993,10 @@ export function LivePaymentFlow({
                 {selectedRoute.sourceSymbol} on {getWalletNetwork(selectedRoute.sourceNetwork)?.label ?? selectedRoute.sourceNetwork}
               </dd>
             </div>
+            {!circleQuote && selectedRoute.provider === "circle_cctp" && <>
+              <div><dt>Circle fees total</dt><dd>{typeof selectedRoute.quoteSnapshot.feeTotal === "string" ? selectedRoute.quoteSnapshot.feeTotal : "Unavailable"} USDC</dd></div>
+              <div><dt>Expected received</dt><dd>{formatBaseUnits(selectedRoute.expectedReceivedAmount, selectedRoute.destinationDecimals, { fallback: "Unavailable" })} {selectedRoute.destinationSymbol}</dd></div>
+            </>}
             {circleQuote && <>
               {circleQuote.feeItems.length > 0 ? circleQuote.feeItems.map((fee, index) => (
                 <div key={`${fee.type}-${index}`}><dt>Circle fee · {fee.type}</dt><dd>{fee.amount} USDC</dd></div>
@@ -1099,7 +1115,7 @@ export function LivePaymentFlow({
                 disabled={busy}
                 onClick={() => void handleAuthorizePayment()}
               >
-                {busy ? "Preparing…" : selectedRoute.provider === "circle_direct" ? "Authorize direct USDC payment" : actionLabel}
+                {busy ? "Preparing…" : actionLabel}
               </button>
             </div>
           )}

@@ -1,5 +1,4 @@
 import Image from "next/image";
-import { PayerIcon } from "./payer-design-icons";
 import type { LineItem } from "./payment-success-card";
 
 export type PayerInvoiceSheetProps = {
@@ -33,65 +32,45 @@ export type PayerInvoiceSheetProps = {
 };
 
 export function PayerInvoiceSheet(invoice: PayerInvoiceSheetProps) {
-  const currency = invoice.currency ?? "USDC";
-  const hasCustomerDetails = Boolean(invoice.customerName || invoice.customerCompany || invoice.customerEmail || invoice.customerPhone || invoice.customerAddress);
-  return <article className="sheet" aria-label={`Invoice from ${invoice.businessName}`}>
-    <header className="head">
-      <div>
-        <div className="brand">
-          {invoice.logoUrl ? <Image src={invoice.logoUrl} alt="" width={44} height={44} unoptimized style={{ objectFit: "contain" }} /> : <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" fill="#171816" /><text x="22" y="29" textAnchor="middle" fill="#F6F1E8" fontSize="24">{invoice.businessName.charAt(0)}</text></svg>}
-          <div><b>{invoice.businessName}</b><span>{invoice.signatureTitle ?? ""}</span></div>
-        </div>
-        <h1>INVOICE</h1>
-        <span className="no">No. {invoice.invoiceNumber}</span><br />
-        <span className="pill"><span className="dot" />{invoice.status.toUpperCase()}{invoice.dueDate !== "—" ? ` · DUE ${invoice.dueDate.toUpperCase()}` : ""}</span>
-      </div>
-      <section className="dos" aria-label="Business details">
-        <h2>Business details</h2>
-        <dl className="d">
-          <div><PayerIcon name="phone" /><dd style={{ margin: 0 }}>{invoice.phone || "—"}</dd></div>
-          <div><PayerIcon name="mail" /><dd style={{ margin: 0 }}>{invoice.email || "—"}</dd></div>
-          <div><PayerIcon name="pin" /><dd style={{ margin: 0 }}>{invoice.address || "—"}</dd></div>
-          <div><PayerIcon name="id" /><dd style={{ margin: 0 }}>Tax ID / EIN: {invoice.taxId || "—"}</dd></div>
-        </dl>
-      </section>
+  const available = (value?: string | null) => value && value !== "—" ? value : "Unavailable";
+  return <article className="receipt-sheet" aria-label={`Invoice from ${invoice.businessName}`}>
+    <header className="receipt-header">
+      <div className="receipt-company">{available(invoice.businessName)}<span>INVOICE · {invoice.invoiceNumber}</span></div>
+      <div className="receipt-logo">{invoice.logoUrl
+        ? <Image src={invoice.logoUrl} alt="" width={34} height={34} unoptimized />
+        : <span aria-hidden="true">{invoice.businessName.charAt(0)}</span>}</div>
     </header>
-    <section className="row2" style={{ gridTemplateColumns: hasCustomerDetails ? undefined : "1fr" }}>
-      {hasCustomerDetails && <div className="to">
-        <h2>Invoice to</h2>
-        {invoice.customerName && <div className="nm">{invoice.customerName}</div>}
-        {invoice.customerCompany && <div className="co">{invoice.customerCompany}</div>}
-        <dl className="d">
-          {invoice.customerAddress && <div><PayerIcon name="pin" /><dd style={{ margin: 0 }}>{invoice.customerAddress}</dd></div>}
-          {invoice.customerPhone && <div><PayerIcon name="phone" /><dd style={{ margin: 0 }}>{invoice.customerPhone}</dd></div>}
-          {invoice.customerEmail && <div><PayerIcon name="mail" /><dd style={{ margin: 0 }}>{invoice.customerEmail}</dd></div>}
-        </dl>
-      </div>}
-      <div>
-        <div className="banner"><div className="t"><small>Total:</small><div className="amt">{invoice.amount}</div></div></div>
-        <div className="dates"><p>INVOICE DATE: <b>{invoice.issueDate}</b></p><p>DATE DUE: <b>{invoice.dueDate}</b></p></div>
-      </div>
-    </section>
-    <div className="tw">
-      <table>
-        <colgroup><col style={{ width: 60 }} /><col /><col style={{ width: 112 }} /><col style={{ width: 76 }} /><col style={{ width: 128 }} /></colgroup>
-        <thead><tr><th>No</th><th className="ds">Description</th><th>Price</th><th>QTY</th><th>Amount</th></tr></thead>
-        <tbody>{invoice.items.map((item, index) => <tr key={index}><td>{String(index + 1).padStart(2, "0")}</td><td className="ds"><b>{item.description}</b>{item.note && <span>{item.note}</span>}</td><td className="pr">{item.price}</td><td className="q">{item.quantity}</td><td className="am">{item.total}</td></tr>)}</tbody>
-      </table>
+    <div className="receipt-meta">DATE ISSUED: <strong>{available(invoice.issueDate)}</strong></div>
+    <div className="receipt-meta">DATE DUE: <strong>{available(invoice.dueDate)}</strong></div>
+    <div className="receipt-meta">CLIENT: <strong>{available(invoice.customerName || invoice.customerCompany)}</strong></div>
+    {invoice.customerEmail && <div className="receipt-contact">{invoice.customerEmail}</div>}
+    {invoice.customerPhone && <div className="receipt-contact">{invoice.customerPhone}</div>}
+    {invoice.customerAddress && <div className="receipt-contact">{invoice.customerAddress}</div>}
+    <div className="amount-big">{invoice.amount}</div>
+    <div className="status-row"><span className="status-pill">{invoice.status.toUpperCase()}</span><span>{invoice.currency ?? "USDC"}</span></div>
+    <div className="receipt-items" role="list" aria-label="Invoice items">
+      {invoice.items.map((item, index) => <div className="receipt-item" role="listitem" key={index}>
+        <div><span className="receipt-qty">{item.quantity} × </span>{item.description}{item.note && <small>{item.note}</small>}</div>
+        <span className="receipt-price">{item.total}</span>
+      </div>)}
     </div>
-    <div className="sum">
-      <p><span>Subtotal</span><span>{invoice.subtotal}</span></p>
-      <p><span>Tax ({invoice.taxPercent}%)</span><span>{invoice.tax}</span></p>
-      {(invoice.discountMinor ?? 0) > 0 && <p><span>Discount</span><span>{invoice.discount}</span></p>}
-      <div className="tot"><span>Total due</span><span>{invoice.amount}</span></div>
+    <hr className="receipt-divider" />
+    <div className="receipt-totals">
+      <div><span>Subtotal</span><span>{invoice.subtotal}</span></div>
+      <div className="receipt-discount"><span>Discount</span><span>{(invoice.discountMinor ?? 0) > 0 ? "−" : ""}{invoice.discount}</span></div>
+      <div><span>Tax ({invoice.taxPercent}%)</span><span>{invoice.tax}</span></div>
+      <div className="receipt-grand"><span>GRAND TOTAL</span><span>{invoice.amount}</span></div>
     </div>
-    <footer className="foot">
-      <section>
-        <h3>Payment details</h3>
-        <dl className="kv"><dt>Asset</dt><dd>{currency}</dd><dt>Network</dt><dd>{invoice.network}</dd><dt>Payee address</dt><dd className="payer-payee-address">{invoice.recipient}</dd></dl>
-        <p className="guar"><PayerIcon name="lock" /><span>Before paying, confirm the token and network in checkout match the payment details shown by your wallet.</span></p>
-      </section>
-      <section className="sig"><span className="cv">{invoice.signature || invoice.businessName}</span><svg viewBox="0 0 200 20" aria-hidden="true"><path d="M4 14C40 4 72 18 104 9s60-6 92 3" /></svg><p><b>Authorized Signatory</b>{invoice.signatureTitle ? ` / ${invoice.signatureTitle}` : ""}</p></section>
+    <hr className="receipt-divider" />
+    <dl className="receipt-payment-details">
+      <div><dt>Network</dt><dd>{available(invoice.network)}</dd></div>
+      <div><dt>Payee address</dt><dd>{available(invoice.recipient)}</dd></div>
+    </dl>
+    <footer>
+      <div className="receipt-contact">{[invoice.email, invoice.phone, invoice.address].filter(Boolean).join(" · ")}</div>
+      {invoice.taxId && <div className="receipt-contact">Tax ID / EIN: {invoice.taxId}</div>}
+      <p className="receipt-thanks">Thank you for your business</p>
+      <div className="receipt-barcode"><div className="barcode-bars" aria-hidden="true" /><span className="barcode-text">{invoice.invoiceNumber}</span></div>
     </footer>
   </article>;
 }

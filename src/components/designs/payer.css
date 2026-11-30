@@ -165,3 +165,78 @@
 .payer-design .chk:not(:where(.scroll-design,.scroll-design *)){background:#E8F6EE;color:var(--emerald);border:1px solid #b9e3cb}
 @media (prefers-reduced-motion:reduce){.payer-design .dot:not(:where(.scroll-design,.scroll-design *)),.payer-design .act .mk:not(:where(.scroll-design,.scroll-design *)){animation:none}}
 
+
+/* Nodus thermal receipt refinement: */
+
+.payer-design:not(:where(.scroll-design,.scroll-design *)):has(.receipt-print-experience) { font-family: var(--font-next-inter, system-ui), system-ui, sans-serif; --desk: #f1f5f9; --paper: #fafafa; --ink: #1a1d23; --mute: #6b7280; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-print-experience { display: flex; flex-direction: column; align-items: center; padding: 8px 0 24px; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-printer-stage { position: relative; isolation: isolate; width: 100%; max-width: 380px; min-height: 0; padding: 0; display: flex; flex-direction: column; align-items: center; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-printer-slot { position: relative; left: auto; transform: none; width: 320px; max-width: 100%; background: linear-gradient(180deg,#2d323c,#15181f); box-shadow: 0 4px 12px #0004,inset 0 1px 0 #ffffff12,inset 0 -2px 5px #0007; z-index: 50; flex-shrink: 0; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-slot-top { height: 16px; border-radius: 16px 16px 0 0; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-slot-bottom { height: 14px; border-radius: 0 0 16px 16px; position: absolute; top: 19px; left: 50%; transform: translateX(-50%); }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-window { position: relative; top: auto; left: auto; transform: none; height: auto; width: 300px; max-width: 100%; margin-top: -1px; padding-bottom: 18px; overflow: hidden; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-capture { position: relative; padding-bottom: 14px; background: transparent; box-shadow: 0 22px 55px -15px #0003; animation: receipt-feed .8s cubic-bezier(.25,.8,.25,1) both; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-sheet { position: relative; margin: 0; padding: 26px 22px 20px; background: #fafafa; color: #1a1d23; background-image: radial-gradient(circle at 18% 28%,#00000004,transparent 48%),radial-gradient(circle at 82% 72%,#00000003,transparent 42%); overflow-wrap: anywhere; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; padding-bottom: 13px; border-bottom: 1px dashed #e2e8f0; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-company { font-size: .68rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; line-height: 1.35; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-company span { display: block; margin-top: 2px; font-size: .62rem; font-weight: 500; letter-spacing: .02em; color: var(--mute); }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-logo { width: 34px; height: 34px; flex-shrink: 0; display: grid; place-items: center; border-radius: 8px; background: linear-gradient(135deg,#2563eb,#1d4ed8); color: white; font-weight: 700; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-logo img { object-fit: contain; border-radius: inherit; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-meta { display: flex; justify-content: space-between; gap: 10px; font-size: .68rem; color: var(--mute); margin-bottom: 5px; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-meta strong { color: var(--ink); font-weight: 600; text-align: right; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .amount-big { font-size: 1.8rem; font-weight: 700; letter-spacing: -.03em; margin: 9px 0 3px; line-height: 1.1; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .status-row { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: .7rem; color: var(--mute); }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .status-pill { background: #ecfdf5; color: #047857; font-weight: 600; font-size: .62rem; padding: 2px 8px; border-radius: 99px; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-items { margin: 14px 0; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-item { display: flex; justify-content: space-between; gap: 12px; font-size: .76rem; padding: 4.5px 0; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-item small { display: block; color: var(--mute); }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-qty { color: var(--mute); font-variant-numeric: tabular-nums; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-price { flex-shrink: 0; font-weight: 500; font-variant-numeric: tabular-nums; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-divider { border: 0; border-top: 1px dashed #e2e8f0; margin: 11px 0; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-totals { font-size: .76rem; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-totals > div { display: flex; justify-content: space-between; gap: 10px; padding: 2.5px 0; color: var(--mute); }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-totals .receipt-discount { color: #dc2626; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-totals .receipt-grand { font-size: .92rem; font-weight: 700; color: var(--ink); margin-top: 5px; padding-top: 7px; border-top: 1.5px solid var(--ink); }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-payment-details { margin: 0; font-size: .65rem; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-payment-details > div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-payment-details dt { color: var(--mute); flex-shrink: 0; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-payment-details dd { margin: 0; text-align: right; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-contact { font-size: .62rem; color: var(--mute); margin-top: 5px; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-thanks { text-align: center; font-size: .65rem; color: var(--mute); margin: 16px 0 12px; letter-spacing: .03em; text-transform: uppercase; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-barcode { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .barcode-bars { height: 36px; width: 86%; background: repeating-linear-gradient(90deg,#111 0 1.5px,transparent 1.5px 3px,#111 3px 5px,transparent 5px 7px,#111 7px 8px,transparent 8px 11px,#111 11px 13.5px,transparent 13.5px 15px); opacity: .88; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .barcode-text { font-family: var(--font-dm-mono,monospace); font-size: .58rem; color: var(--mute); letter-spacing: .09em; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-torn-edge { position: absolute; bottom: 0; left: 0; width: 100%; height: 14px; background: #fafafa; clip-path: polygon(0 0,100% 0,100% 35%,97.5% 100%,95% 35%,92.5% 100%,90% 35%,87.5% 100%,85% 35%,82.5% 100%,80% 35%,77.5% 100%,75% 35%,72.5% 100%,70% 35%,67.5% 100%,65% 35%,62.5% 100%,60% 35%,57.5% 100%,55% 35%,52.5% 100%,50% 35%,47.5% 100%,45% 35%,42.5% 100%,40% 35%,37.5% 100%,35% 35%,32.5% 100%,30% 35%,27.5% 100%,25% 35%,22.5% 100%,20% 35%,17.5% 100%,15% 35%,12.5% 100%,10% 35%,7.5% 100%,5% 35%,2.5% 100%,0 35%); }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-advance-stamp { position: absolute; top: 68px; right: 16px; width: 76px; height: 76px; border: 3.5px solid #dc2626; border-radius: 50%; color: #dc2626; display: flex; flex-direction: column; align-items: center; justify-content: center; animation: none; opacity: 1; text-shadow: none; font-size: .92rem; font-weight: 800; letter-spacing: .06em; transform: rotate(-18deg); pointer-events: none; box-shadow: 0 0 0 2px #dc26261f; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-advance-stamp::after { border-color: #dc2626; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-advance-stamp small { font-size: .52rem; font-weight: 600; margin-top: 1px; letter-spacing: .04em; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-controls { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 20px; max-width: 380px; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-action-button { width: auto; min-height: 44px; margin: 0; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: #1a1d23; padding: 10px 16px; font-size: .8rem; font-weight: 600; box-shadow: 0 2px 3px #00000006; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-action-button:hover { background: #e2e8f0; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) button:disabled { cursor: wait; opacity: .65; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-control-message,.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-download-error { max-width: 380px; text-align: center; font-size: .8rem; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-download-error { color: #b91c1c; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-tear-perforation { position: absolute; top: 42px; left: 0; width: 0; border-top: 2px dashed #9ca3af; transition: width .7s ease; z-index: 3; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .tearing .receipt-tear-perforation { width: 100%; }
+.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-capture.torn-away { animation: receipt-fall .9s ease-in forwards; }
+@keyframes receipt-feed { from { transform: translateY(-20px); opacity: .3; } to { transform: translateY(0); opacity: 1; } }
+@keyframes receipt-fall { to { transform: translateY(50px) rotate(5deg); opacity: 0; } }
+@media (max-width: 420px) {
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-window { width: 272px; }
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-printer-slot { width: 292px; }
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-sheet { padding: 24px 18px 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-capture { animation: none; }
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-capture.torn-away { animation: none; opacity: 0; }
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-tear-perforation { transition: none; }
+}
+@media print {
+  body:has(.receipt-print-experience) *:not(:where(.scroll-design,.scroll-design *)) { visibility: hidden; }
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-capture,.payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-capture * { visibility: visible; }
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-capture { animation: none; box-shadow: none; position: absolute; top: 0; left: 0; width: 300px; }
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-window { overflow: visible; }
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-controls,.payer-design:not(:where(.scroll-design,.scroll-design *)) .dock,.payer-design:not(:where(.scroll-design,.scroll-design *)) .ov { display: none; }
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-printer-stage { position: static; }
+  .payer-design:not(:where(.scroll-design,.scroll-design *)) .receipt-paper-window { position: static; padding: 0; }
+}

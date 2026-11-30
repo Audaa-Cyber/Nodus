@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { InvoiceWalletCheckoutProps } from "@/components/wallet/invoice-wallet-checkout";
 import { LazyInvoiceWalletCheckout } from "@/components/wallet/lazy-wallet-checkout";
 
@@ -11,7 +11,6 @@ declare global {
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 async function loadHtml2Canvas() {
   if (window.html2canvas) return window.html2canvas;
@@ -28,7 +27,7 @@ async function loadHtml2Canvas() {
       script.async = true;
       script.dataset.nodusHtml2canvas = "true";
       script.onload = () => resolve();
-      script.onerror = () => reject(new Error("Receipt download could not be prepared."));
+      script.onerror = () => { script.remove(); reject(new Error("Receipt download could not be prepared.")); };
       document.head.appendChild(script);
     });
   }
@@ -49,9 +48,7 @@ export function PayerInvoiceFrame({
   shareToken?: string;
   paidAt?: string | null;
 }) {
-  const stageRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
-  const windowRef = useRef<HTMLDivElement>(null);
   const [paid, setPaid] = useState(isPaid);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [tearing, setTearing] = useState(false);
@@ -62,28 +59,22 @@ export function PayerInvoiceFrame({
     setPaid(isPaid);
   }, [isPaid]);
 
-  // Reveal the full receipt immediately. The paper window is absolutely
-  // positioned, so the stage owns the document flow height. Measuring once and
-  // observing later content changes keeps the action button below the receipt
-  // without the old 10-step style.height loop (which gated the CTA for ~2.8s).
-  useIsomorphicLayoutEffect(() => {
-    const paper = paperRef.current;
-    const paperWindow = windowRef.current;
-    if (!paper || !paperWindow) return;
+  const [printed, setPrinted] = useState(false);
+  const [copyMessage, setCopyMessage] = useState("");
 
-    const applySize = () => {
-      const height = Math.ceil(paper.scrollHeight + 14);
-      if (stageRef.current) stageRef.current.style.minHeight = `${Math.max(640, height + 58)}px`;
-      paperWindow.style.height = `${height}px`;
-    };
+  function printReceipt() {
+    setPrinted(true);
+    window.print();
+  }
 
-    applySize();
-
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(applySize);
-    observer.observe(paper);
-    return () => observer.disconnect();
-  }, []);
+  async function copyReceipt() {
+    try {
+      await navigator.clipboard.writeText(paperRef.current?.innerText ?? "");
+      setCopyMessage("Receipt copied.");
+    } catch {
+      setCopyMessage("Could not copy the receipt. Try printing or downloading it instead.");
+    }
+  }
 
   const onSettled = useCallback(() => setPaid(true), []);
 
@@ -123,9 +114,9 @@ export function PayerInvoiceFrame({
     <div className="payer-design">
       <div className="wrap">
         <main className="receipt-print-experience">
-          <div className="receipt-printer-stage" ref={stageRef}>
+          <div className="receipt-printer-stage">
             <div className="receipt-printer-slot receipt-slot-top" aria-hidden="true" />
-            <div className={`receipt-paper-window${tearing ? " tearing" : ""}`} ref={windowRef}>
+            <div className={`receipt-paper-window${tearing ? " tearing" : ""}`}>
               <div className={`receipt-paper-capture${falling ? " torn-away" : ""}`} ref={paperRef}>
                 {children}
                 <div className="receipt-paper-torn-edge" aria-hidden="true" />
@@ -143,16 +134,19 @@ export function PayerInvoiceFrame({
             <div className="receipt-printer-slot receipt-slot-bottom" aria-hidden="true" />
           </div>
 
-          {!paid && checkout && (
-            <button className="receipt-action-button" type="button" onClick={() => setCheckoutOpen(true)}>
-              Pay now
-            </button>
-          )}
-          {paid && (
+          <div className="receipt-controls" aria-label="Receipt controls">
+            <button className="receipt-action-button" type="button" onClick={printReceipt} disabled={tearing}>{printed ? "Re-print receipt" : "Print receipt"}</button>
+            {!paid && checkout && !checkoutOpen && (
+              <button className="receipt-action-button" type="button" onClick={() => setCheckoutOpen(true)}>
+                Pay now
+              </button>
+            )}
             <button className="receipt-action-button" type="button" onClick={() => void tearAndDownload()} disabled={tearing}>
               {tearing ? "Preparing receipt…" : "Tear & Download"}
             </button>
-          )}
+            <button className="receipt-action-button" type="button" onClick={() => void copyReceipt()} disabled={tearing}>Copy receipt</button>
+          </div>
+          {copyMessage && <p className="receipt-control-message" role="status">{copyMessage}</p>}
           {downloadError && <p className="receipt-download-error" role="alert">{downloadError}</p>}
           {checkout && checkoutOpen && !paid && (
             <LazyInvoiceWalletCheckout {...checkout} autoOpen onSettled={onSettled} />

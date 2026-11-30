@@ -11,6 +11,7 @@ test("payer checkout offers exactly MetaMask, Rabby, and Coinbase with mobile wa
   const providers = read("src/components/wallet/wallet-providers.tsx");
   const walletCard = read("src/components/wallet/evm-wallet-card.tsx");
   const idempotencyKey = read("src/lib/idempotency-key.ts");
+  const networkSwitch = read("src/components/wallet/use-checkout-network.ts");
   const rabbyMobileHandoff = read("src/lib/wallet/rabby-mobile-handoff.ts");
 
   assert.ok(!checkout.includes("CircleGuestWalletCard"));
@@ -29,15 +30,15 @@ test("payer checkout offers exactly MetaMask, Rabby, and Coinbase with mobile wa
   assert.ok(!walletCard.includes("await switchChainAsync({ chainId: selectedChainId"));
   assert.match(walletCard, /connectWalletConnectWithRequiredChain\([\s\S]*connectAsync\(\{ connector: walletConnectConnector \}\)/);
   assert.match(walletCard, /window\.location\.href/);
-  assert.match(walletCard, /switchChainAsync\(\{ chainId: targetId, connector \}\)/);
-  assert.match(checkout, /switchChainAsync\(\{ chainId: targetChainId, connector: evmConnector \}\)/);
+  assert.match(walletCard, /await switchNetwork\(targetId\)/);
+  assert.match(checkout, /await switchNetwork\(targetChainId\)/);
+  assert.match(networkSwitch, /switchChainAsync\(\{ chainId: targetChainId, connector \}\)/);
   assert.match(checkout, /Refresh wallet network/);
-  assert.match(walletCard, /prepareRabbyForWalletConnectRequest\(connector\.id\)/);
-  assert.match(checkout, /prepareRabbyForWalletConnectRequest\(evmConnector\.id\)/);
-  assert.match(walletCard, /This network is not approved for the connected account in the WalletConnect session/);
+  assert.match(networkSwitch, /prepareRabbyForWalletConnectRequest\(connector\.id\)/);
+  assert.match(networkSwitch, /Approve the selected network in wallet options before paying/);
   assert.match(rabbyMobileHandoff, /window\.localStorage\.setItem\([\s\S]*WALLETCONNECT_DEEPLINK_CHOICE,[\s\S]*href: "rabby:\/\/"/);
   assert.match(rabbyMobileHandoff, /walletConnectSessionIncludesChain/);
-  assert.match(checkout, /The WalletConnect session did not confirm the network change/);
+  assert.match(networkSwitch, /The WalletConnect session could not select this network/);
   assert.match(checkout, /idempotencyKey: createIdempotencyKey\(\)/);
   assert.match(idempotencyKey, /cryptoApi\.getRandomValues/);
   assert.match(checkout, /isUnsupportedEvmNetwork && \(/);

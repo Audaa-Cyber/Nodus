@@ -7,24 +7,24 @@ const readDir = (path) => readdir(new URL(path, import.meta.url));
 
 test("payer receipt actions and stamp render immediately without a stepped height gate", async () => {
   const frame = await read("../src/components/payer-invoice-frame.tsx");
-  const css = await read("../src/app/globals.css");
+  const css = await read("../src/components/designs/payer.css");
 
-  assert.doesNotMatch(frame, /setPrinted|\bprinted\b/);
+  assert.match(frame, /printed \? "Re-print receipt" : "Print receipt"/);
   assert.doesNotMatch(frame, /for\s*\([^\n]*style\.height/);
-  assert.match(frame, /\{\!paid && checkout && \([\s\S]*?Pay now/);
-  assert.match(frame, /\{paid && \([\s\S]*?Tear & Download/);
+  assert.match(frame, /\{\!paid && checkout && !checkoutOpen && \([\s\S]*?Pay now/);
+  assert.match(frame, /onClick=\{\(\) => void tearAndDownload\(\)\}[\s\S]*?Tear & Download/);
   assert.match(frame, /receipt-advance-stamp[\s\S]*?PAID/);
-  assert.match(frame, /new ResizeObserver\(applySize\)/);
-  assert.match(frame, /paperWindow\.style\.height = `\$\{height\}px`/);
-  assert.match(frame, /stageRef\.current\.style\.minHeight/);
+  assert.doesNotMatch(frame, /ResizeObserver|style\.height|style\.minHeight/);
   assert.match(frame, /capture\(paperRef\.current,/);
   assert.match(frame, /LazyInvoiceWalletCheckout[\s\S]*onSettled=\{onSettled\}/);
 
   const paperWindow = css.match(/\.receipt-paper-window \{[^}]+\}/);
   assert.ok(paperWindow, "receipt paper window keeps its sizing rule");
   assert.match(paperWindow[0], /overflow: hidden/);
-  assert.match(css, /\.receipt-paper-window\.tearing \{ overflow: visible; \}/);
-  assert.match(css, /\.receipt-paper-capture \{[^}]*animation: receiptPaperEnter \.26s/);
+  assert.match(paperWindow[0], /height: auto/);
+  assert.match(paperWindow[0], /position: relative/);
+
+  assert.match(css, /\.receipt-paper-capture \{[^}]*animation: receipt-feed/);
 });
 
 test("homepage marketing content is server-rendered with narrow client islands", async () => {

@@ -27,7 +27,7 @@ for(const [name,file] of sources) test(`${name} CSS preserves every approved dec
   const scoped=await readFile(new URL(`../src/components/designs/${name}.css`,import.meta.url),'utf8');
   // Merchant refinements are intentionally layered after the preserved template.
   const marker='/* Nodus invoice refinement:';
-  const base=name==='merchant'?scoped.split(marker)[0]:scoped;
+  const base=name==='merchant'?scoped.split(marker)[0]:name==='payer'?scoped.split('/* Nodus thermal receipt refinement: */')[0]:scoped;
   const before=postcss.parse(original),after=postcss.parse(base);
   const animations=[];before.walkAtRules('keyframes',rule=>animations.push(rule.params));
   const collect=root=>{const declarations=[];root.walkDecls(decl=>declarations.push([decl.prop,withFontVariables(decl.value.replace(new RegExp(`\\b${name}-(${animations.join('|')})\\b`,'g'),'$1')),decl.important??false]));return declarations;};

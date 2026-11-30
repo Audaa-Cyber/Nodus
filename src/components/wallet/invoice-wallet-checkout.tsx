@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ReceiptInfo, LineItem } from "@/components/payment-success-card";
-import { useAccount, useConnect, useDisconnect, useReadContract, useSwitchChain } from "wagmi";
+import { useAccount, useDisconnect, useReadContract } from "wagmi";
 import { formatMoney } from "@/lib/invoices";
 import { formatUnits, parseAbi } from "viem";
 import { PayerIcon } from "@/components/payer-design-icons";
 import { createIdempotencyKey } from "@/lib/idempotency-key";
-import { connectWalletConnectWithRequiredChain, isMobileWalletBrowser, prepareRabbyForWalletConnectRequest, setWalletConnectSessionDefaultChain, walletConnectSessionIncludesChain } from "@/lib/wallet/rabby-mobile-handoff";
 import {
   DEFAULT_RECOMMENDED_CHAIN_NAME,
   circleTestnetUsdcNetworks,
@@ -20,6 +19,7 @@ import {
   shortenHex,
 } from "@/lib/wallet/networks";
 import type { WalletAsset } from "@/lib/wallet/types";
+import { useCheckoutNetwork } from "./use-checkout-network";
 import { EvmWalletCard } from "./evm-wallet-card";
 import { WalletProviders } from "./wallet-providers";
 import { LivePaymentFlow } from "./live-payment-flow";
@@ -82,11 +82,9 @@ function InvoiceWalletCheckoutContent({
   autoOpen = false,
 }: InvoiceWalletCheckoutProps) {
   const { address: evmAddress, chainId: evmChainId, isConnected: isEvmConnected, connector: evmConnector } = useAccount();
-  const { connectors, connectAsync } = useConnect();
   const { disconnectAsync } = useDisconnect();
-  const { switchChainAsync, isPending: isSwitchingChain } = useSwitchChain();
+  const { switchNetwork, refreshNetwork: refreshEvmNetwork, isSwitchingChain } = useCheckoutNetwork();
   const router = useRouter();
-  const walletConnectConnector = connectors.find((candidate) => candidate.id === "walletConnect");
 
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [executionBusy, setExecutionBusy] = useState(false);
@@ -101,10 +99,12 @@ function InvoiceWalletCheckoutContent({
   const [sourceNetworkManuallySelected, setSourceNetworkManuallySelected] = useState(false);
   const [showAdvancedNetworks, setShowAdvancedNetworks] = useState(false);
   const [switchError, setSwitchError] = useState("");
-  const [switchRequestPending, setSwitchRequestPending] = useState(false);
   const [loadingAssets, setLoadingAssets] = useState(true);
   const [assetError, setAssetError] = useState(false);
   const [liveQuotesEnabled, setLiveQuotesEnabled] = useState(false);
+  const [capabilityError, setCapabilityError] = useState("");
+  const [loadingCapabilities, setLoadingCapabilities] = useState(true);
+  const [reviewRequest, setReviewRequest] = useState(0);
   const [activeMode, setActiveMode] = useState<"live" | "mock">("live");
 
   const [storedAttemptId, setStoredAttemptId] = useState<string | null>(null);
@@ -177,49 +177,6 @@ function InvoiceWalletCheckoutContent({
   const isWrongChainForRoute = Boolean(isEvmConnected && evmChainId !== selectedSourceNetwork.chainId);
   const isUnsupportedEvmNetwork = Boolean(isEvmConnected && (!detectedEvmNetwork || isWrongChainForRoute));
 
-  const refreshEvmNetwork = useCallback(async () => {
-    if (!evmConnector) return;
-    const actualChainId = await evmConnector.getChainId();
-    evmConnector.emitter.emit("change", { chainId: actualChainId });
-  }, [evmConnector]);
-
-  async function reconnectWalletConnectWithRequiredChain(targetChainId: number) {
-    if (!evmConnector || evmConnector.id !== "walletConnect" || !walletConnectConnector) {
-      throw new Error("WalletConnect is not available for this connection.");
-    }
-
-    await disconnectAsync({ connector: evmConnector });
-    const onMessage = (event: { type: string; data?: unknown }) => {
-      if (event.type === "display_uri" && typeof event.data === "string") {
-        window.location.assign(`rabby://wc?uri=${encodeURIComponent(event.data)}`);
-      }
-    };
-    walletConnectConnector.emitter.on("message", onMessage);
-    try {
-      const result = await connectWalletConnectWithRequiredChain(
-        walletConnectConnector,
-        targetChainId,
-        () => connectAsync({ connector: walletConnectConnector }),
-      );
-      const aligned = await setWalletConnectSessionDefaultChain(
-        walletConnectConnector,
-        targetChainId,
-        result.accounts[0],
-      );
-      if (!aligned) {
-        throw new Error(`Rabby did not approve eip155:${targetChainId} for the connected account.`);
-      }
-    } finally {
-      walletConnectConnector.emitter.off("message", onMessage);
-    }
-  }
-
-  useEffect(() => {
-    if (!isMobileWalletBrowser() || evmConnector?.id !== "walletConnect" || !isEvmConnected || !evmAddress) return;
-    void setWalletConnectSessionDefaultChain(evmConnector, selectedSourceNetwork.chainId, evmAddress)
-      .catch(() => {});
-  }, [evmAddress, evmConnector, isEvmConnected, selectedSourceNetwork.chainId]);
-
   useEffect(() => {
     if (!isEvmConnected || !evmConnector) return;
     let syncing = false;
@@ -263,18 +220,31 @@ function InvoiceWalletCheckoutContent({
     return () => controller.abort();
   }, [loadAssets]);
 
-  // Check live payment capabilities
+  const loadCapabilities = useCallback(async (signal?: AbortSignal) => {
+    setLoadingCapabilities(true);
+    setCapabilityError("");
+    try {
+      const response = await fetch(`/api/pay/${encodeURIComponent(shareToken)}/capabilities`, { cache: "no-store", signal });
+      if (!response.ok) throw new Error("Payment availability could not be checked. Retry checkout.");
+      const payload = await response.json();
+      if (signal?.aborted) return;
+      const enabled = payload?.liveQuotesEnabled === true && payload?.liveExecutionEnabled === true;
+      setLiveQuotesEnabled(enabled);
+      if (!enabled) setCapabilityError("Live payments are temporarily unavailable. Retry checkout or contact the merchant.");
+    } catch (error) {
+      if (signal?.aborted) return;
+      setLiveQuotesEnabled(false);
+      setCapabilityError(error instanceof Error ? error.message : "Payment availability could not be checked. Retry checkout.");
+    } finally {
+      if (!signal?.aborted) setLoadingCapabilities(false);
+    }
+  }, [shareToken]);
+
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(`/api/pay/${encodeURIComponent(shareToken)}/capabilities`, {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((payload) => setLiveQuotesEnabled(payload?.liveQuotesEnabled === true && payload?.liveExecutionEnabled === true))
-      .catch(() => setLiveQuotesEnabled(false));
+    void loadCapabilities(controller.signal);
     return () => controller.abort();
-  }, [shareToken]);
+  }, [loadCapabilities]);
 
   // Active wallet connection selection (EVM only)
   const activeConnection = useMemo(() => ({
@@ -345,70 +315,13 @@ function InvoiceWalletCheckoutContent({
     };
   }, [optionsOpen, executionBusy]);
 
-  // Handle guided network switch
   async function handleSwitchToNetwork(targetChainId: number) {
     if (executionBusy) return;
     setSwitchError("");
-    if (!evmConnector) {
-      setSwitchError("No connected wallet is available to switch networks.");
-      return;
-    }
-    if (evmConnector.id === "walletConnect" && isMobileWalletBrowser()) {
-      try {
-        const targetApproved = await walletConnectSessionIncludesChain(evmConnector, targetChainId, evmAddress);
-        if (!targetApproved) {
-          setSwitchRequestPending(true);
-          await reconnectWalletConnectWithRequiredChain(targetChainId);
-          setSwitchError("");
-          return;
-        }
-        const synced = await setWalletConnectSessionDefaultChain(evmConnector, targetChainId, evmAddress);
-        if (synced) {
-          setSwitchError("");
-          return;
-        }
-      } catch {
-        setSwitchError("Rabby did not approve the selected network in the new WalletConnect session. Reconnect and approve that network to continue.");
-        return;
-      } finally {
-        setSwitchRequestPending(false);
-      }
-    }
-    let walletConnectChainApproved = true;
-    if (evmConnector.id === "walletConnect" && isMobileWalletBrowser()) {
-      try {
-        walletConnectChainApproved = await walletConnectSessionIncludesChain(evmConnector, targetChainId, evmAddress);
-      } catch {
-        // If the session cannot be inspected, still try its normal switch request.
-      }
-    }
-    let timeoutId: number | undefined;
-    const timeoutError = new Error("The wallet did not confirm the network change in time.");
-    setSwitchRequestPending(true);
     try {
-      prepareRabbyForWalletConnectRequest(evmConnector.id);
-      const switchRequest = switchChainAsync({ chainId: targetChainId, connector: evmConnector });
-      await Promise.race([
-        switchRequest,
-        new Promise<never>((_resolve, reject) => {
-          timeoutId = window.setTimeout(() => reject(timeoutError), 15_000);
-        }),
-      ]);
-    } catch (err) {
-      if (err === timeoutError) {
-        setSwitchError(evmConnector.id === "walletConnect" && !walletConnectChainApproved
-          ? "The selected network is not approved for this account in the current WalletConnect session. Reconnect Rabby and approve the selected network."
-          : evmConnector.id === "walletConnect"
-          ? "The WalletConnect session did not confirm the network change. Reconnect Rabby from this browser and approve the requested network."
-          : "The wallet did not confirm a network change in time. Switch in your wallet, then refresh the wallet network.");
-      } else if (err instanceof Error && /reject|denied|user refused|cancel/i.test(err.message)) {
-        setSwitchError("The network change was declined in your wallet. Try again, or switch networks in the wallet and retry.");
-      } else {
-        setSwitchError("The wallet could not change networks. Approve the network request in your wallet, or switch there and retry.");
-      }
-    } finally {
-      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
-      setSwitchRequestPending(false);
+      await switchNetwork(targetChainId);
+    } catch (error) {
+      setSwitchError(error instanceof Error ? error.message : "The wallet could not change networks. Retry in your wallet.");
     }
   }
 
@@ -473,11 +386,20 @@ function InvoiceWalletCheckoutContent({
     }
   }
 
+  const canRunLiveFlow = payable && !storedAttemptSettled && Boolean(storedAttemptId || executionBusy || (
+    liveQuotesEnabled && activeMode === "live" && activeConnection.address && selectedAsset && selectedWalletMatches
+  ));
+  useEffect(() => {
+    if (canRunLiveFlow) {
+      setOptionsOpen(false);
+      setReviewRequest((request) => request + 1);
+    }
+  }, [canRunLiveFlow]);
+
   if (storedAttemptSettled) return null;
 
   const mockStage = attempt?.status ?? "idle";
 
-  const canRunLiveFlow = !storedAttemptSettled && (storedAttemptId || (liveQuotesEnabled && activeMode === "live" && activeConnection.address));
   const dockDetails = <>
     <div className="w"><span className="ic"><PayerIcon name="wallet" /></span><div><small>{isEvmConnected ? "Connected wallet" : "Wallet"}</small><span className="ad" title={evmAddress}>{evmAddress && isEvmConnected ? shortenHex(evmAddress, { prefix: 10, suffix: 6 }) : "Not connected"}</span></div></div>
     <button className="net" type="button" disabled={executionBusy} onClick={() => { if (!executionBusy) setOptionsOpen(true); }} aria-label="Choose payment network"><i />{selectedSourceNetwork.label}</button>
@@ -490,6 +412,7 @@ function InvoiceWalletCheckoutContent({
   </>;
   return <>
     {canRunLiveFlow ? <LivePaymentFlow
+      reviewRequest={reviewRequest} optionsOpen={optionsOpen}
       shareToken={shareToken} invoiceNumber={invoiceNumber} amountMinor={amountMinor} currency={currency}
       destinationNetwork={selectedDestinationNetwork} selectedAsset={selectedAsset} activeAddress={activeConnection.address} dockDetails={dockDetails}
       onExecutionStateChange={onExecutionStateChange}
@@ -498,9 +421,9 @@ function InvoiceWalletCheckoutContent({
         setStoredAttemptSettled(true);
         router.refresh();
       }}
-    /> : <section className={`dock${isEvmConnected ? "" : " off"}`} aria-label="Payment console">
+    /> : <section hidden={optionsOpen} className={`dock${isEvmConnected ? "" : " off"}`} aria-label="Payment console">
       {dockDetails}
-      <button className="cta" type="button" disabled={!payable || (isEvmConnected && !isUnsupportedEvmNetwork)} onClick={() => setOptionsOpen(true)}><PayerIcon name="lock" /><span>{!isEvmConnected ? "Pay now" : isUnsupportedEvmNetwork ? "Switch network to pay" : "Checkout unavailable"}</span></button>
+      <button className="cta" type="button" disabled={!payable} onClick={() => setOptionsOpen(true)}><PayerIcon name="lock" /><span>{!isEvmConnected ? "Pay now" : isUnsupportedEvmNetwork ? "Switch network to pay" : "Review checkout"}</span></button>
     </section>}
     {flowError && !optionsOpen && <p role="alert" className="wallet-error">{flowError}</p>}
     <div className="ov" hidden={!optionsOpen || executionBusy} onClick={(event) => { if (event.target === event.currentTarget) setOptionsOpen(false); }}>
@@ -527,6 +450,11 @@ function InvoiceWalletCheckoutContent({
         </p>
       ) : (
         <>
+          {loadingCapabilities && <p role="status">Checking payment availability…</p>}
+          {capabilityError && <div className="wallet-asset-error" role="alert">
+            <p>{capabilityError}</p>
+            <button type="button" className="wallet-primary-button" disabled={loadingCapabilities} onClick={() => void loadCapabilities()}>Retry checkout</button>
+          </div>}
           {/* 1. ASSET-FIRST SELECTION BAR */}
           <div className="wallet-asset-control">
             <div className="asset-selection-header">
@@ -643,10 +571,10 @@ function InvoiceWalletCheckoutContent({
               <button
                 type="button"
                 className="wallet-primary-button"
-                disabled={switchRequestPending}
+                disabled={isSwitchingChain}
                 onClick={() => void handleSwitchToNetwork(selectedSourceNetwork.chainId)}
               >
-                {switchRequestPending ? "Requesting network change…" : `Switch to ${selectedSourceNetwork.label}`}
+                {isSwitchingChain ? "Requesting network change…" : `Switch to ${selectedSourceNetwork.label}`}
               </button>
               <button
                 type="button"
@@ -868,11 +796,13 @@ function InvoiceWalletCheckoutContent({
                 </p>
               )}
             </div>
+          ) : canRunLiveFlow ? (
+            <button type="button" className="wallet-primary-button" onClick={() => { setOptionsOpen(false); setReviewRequest((request) => request + 1); }}>Review payment</button>
           ) : !storedAttemptSettled && (
             /* DEFAULT CUSTOMER CHECKOUT PREPARATION (NO WALLET YET) */
             <div className="wallet-preparation" aria-live="polite">
               <p className="wallet-eyebrow">CHECKOUT PREPARATION</p>
-              <h3>Connect your wallet to pay</h3>
+              <h3>{!isEvmConnected ? "Connect your wallet to pay" : isUnsupportedEvmNetwork ? "Switch your wallet network to continue" : "Preparing your payment"}</h3>
               <dl>
                 <div>
                   <dt>Invoice reference</dt>
@@ -900,7 +830,7 @@ function InvoiceWalletCheckoutContent({
                 )}
               </dl>
               <p className="wallet-description" style={{ marginTop: "1rem" }}>
-                Connect your wallet to review the payment and approve it securely.
+                {!isEvmConnected ? "Connect your wallet to review the payment and approve it securely." : "Review your selected network and token above. Resolve any availability errors to continue."}
               </p>
             </div>
           )}

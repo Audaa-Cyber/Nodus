@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
+import { useAccount, useConnect, useDisconnect } from "wagmi";
 import { DEFAULT_RECOMMENDED_CHAIN_ID, evmWalletChains } from "@/lib/wallet/networks";
-import { connectWalletConnectWithRequiredChain, isMobileWalletBrowser, prepareRabbyForWalletConnectRequest, setWalletConnectSessionDefaultChain, walletConnectSessionIncludesChain } from "@/lib/wallet/rabby-mobile-handoff";
+import { connectWalletConnectWithRequiredChain, isMobileWalletBrowser, setWalletConnectSessionDefaultChain } from "@/lib/wallet/rabby-mobile-handoff";
+
+import { useCheckoutNetwork } from "./use-checkout-network";
 
 type WalletChoice = "metaMask" | "rabby" | "coinbaseWallet";
 
@@ -27,12 +29,11 @@ function mobileWalletUrl(wallet: WalletChoice, invoiceUrl: string) {
 export function EvmWalletCard({ selectedChainId }: {
   selectedChainId?: number;
 }) {
-  const { address, chainId, isConnected, connector } = useAccount();
+  const { address, chainId, isConnected } = useAccount();
   const { connectors, connectAsync, isPending } = useConnect();
   const { disconnectAsync, isPending: isDisconnecting } = useDisconnect();
-  const { switchChainAsync } = useSwitchChain();
+  const { switchNetwork, isSwitchingChain: switchRequestPending } = useCheckoutNetwork();
   const [message, setMessage] = useState("");
-  const [switchRequestPending, setSwitchRequestPending] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [injectedWallets, setInjectedWallets] = useState<Set<WalletChoice>>(() => new Set());
   const activeChain = evmWalletChains.find((chain) => chain.id === chainId);
@@ -124,94 +125,12 @@ export function EvmWalletCard({ selectedChainId }: {
     }
   }
 
-  async function reconnectWalletConnectForChain(targetId: number) {
-    if (!connector || connector.id !== "walletConnect" || !walletConnectConnector) {
-      throw new Error("WalletConnect is not available for this connection.");
-    }
-    await disconnectAsync({ connector });
-    const onMessage = (event: { type: string; data?: unknown }) => {
-      if (event.type === "display_uri" && typeof event.data === "string") {
-        setMessage("Opening Rabby to approve a WalletConnect session that requires the selected network.");
-        window.location.assign(`rabby://wc?uri=${encodeURIComponent(event.data)}`);
-      }
-    };
-    walletConnectConnector.emitter.on("message", onMessage);
-    try {
-      const result = await connectWalletConnectWithRequiredChain(
-        walletConnectConnector,
-        targetId,
-        () => connectAsync({ connector: walletConnectConnector }),
-      );
-      const aligned = await setWalletConnectSessionDefaultChain(walletConnectConnector, targetId, result.accounts[0]);
-      if (!aligned) throw new Error(`Rabby did not approve eip155:${targetId} for the connected account.`);
-    } finally {
-      walletConnectConnector.emitter.off("message", onMessage);
-    }
-  }
-
   async function handleSwitchChain(targetId: number) {
     setMessage("");
-    if (!connector) {
-      setMessage("No connected wallet is available to switch networks.");
-      return;
-    }
-    if (connector.id === "walletConnect" && isMobileWalletBrowser()) {
-      try {
-        const targetApproved = await walletConnectSessionIncludesChain(connector, targetId, address);
-        if (!targetApproved) {
-          setSwitchRequestPending(true);
-          await reconnectWalletConnectForChain(targetId);
-          setMessage("");
-          return;
-        }
-        const synced = await setWalletConnectSessionDefaultChain(connector, targetId, address);
-        if (synced) {
-          setMessage("");
-          return;
-        }
-      } catch {
-        setMessage("Rabby did not approve the selected network in the new WalletConnect session. Reconnect and approve that network to continue.");
-        return;
-      } finally {
-        setSwitchRequestPending(false);
-      }
-    }
-    let walletConnectChainApproved = true;
-    if (isMobileWalletBrowser() && connector.id === "walletConnect") {
-      try {
-        walletConnectChainApproved = await walletConnectSessionIncludesChain(connector, targetId, address);
-      } catch {
-        // If the session cannot be inspected, still try its normal switch request.
-      }
-    }
-    let timeoutId: number | undefined;
-    const timeoutError = new Error("The wallet did not confirm the network change in time.");
-    setSwitchRequestPending(true);
     try {
-      prepareRabbyForWalletConnectRequest(connector.id);
-      const switchRequest = switchChainAsync({ chainId: targetId, connector });
-      await Promise.race([
-        switchRequest,
-        new Promise<never>((_resolve, reject) => {
-          timeoutId = window.setTimeout(() => reject(timeoutError), 15_000);
-        }),
-      ]);
-    } catch (err) {
-      const rejected = err instanceof Error && /reject|denied|user refused|cancel/i.test(err.message);
-      if (err === timeoutError && connector.id === "walletConnect" && !walletConnectChainApproved) {
-        setMessage("This network is not approved for the connected account in the WalletConnect session. Reconnect Rabby from this browser and approve the network for the session.");
-      } else if (err === timeoutError && connector.id === "walletConnect") {
-        setMessage("The WalletConnect session did not confirm the network change. Reconnect Rabby from this browser and approve the requested network.");
-      } else if (err === timeoutError) {
-        setMessage("The wallet did not confirm the network change in time. Switch in your wallet, then refresh the wallet network.");
-      } else if (rejected) {
-        setMessage("The network change was declined in your wallet. Try again, or switch networks in the wallet and retry.");
-      } else {
-        setMessage("The wallet could not change networks. Approve the network request in your wallet, or switch there and retry.");
-      }
-    } finally {
-      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
-      setSwitchRequestPending(false);
+      await switchNetwork(targetId);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The wallet could not change networks. Retry in your wallet.");
     }
   }
 
