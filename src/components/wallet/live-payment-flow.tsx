@@ -883,7 +883,7 @@ export function LivePaymentFlow({
   const actionLabel = "Approve & Pay";
 
   return <>
-    <section hidden={optionsOpen} className="dock" aria-label="Payment console">
+    <section hidden={optionsOpen} className="dock receipt-wallet-dock" aria-label="Payment console">
       {dockDetails}
       <button className="cta" type="button" disabled={executionLocked || !selectedRoute || Boolean(routesError)} onClick={() => setShowDetails(true)}>
         <PayerIcon name="lock" /><span>{loadingRoutes ? "Checking payment routes…" : stage === "verifying" ? "Verifying settlement…" : stage === "authorizing" || stage === "broadcasting" ? "Authorizing payment…" : `Review payment ${amountLabel}`}</span>
@@ -908,25 +908,25 @@ export function LivePaymentFlow({
         </> : <>
           <button className="tg" type="button" onClick={() => setShowDetails(false)} aria-label="Close payment details">Close</button>
           <div className="payer-route-review" aria-live="polite">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
-        <p className="wallet-eyebrow" style={{ margin: 0 }}>LIVE ROUTE EXECUTION</p>
+      <div className="payer-route-review-header">
+        <h3 id="payer-payment-modal-title">
+          {stage === "idle" ? "Confirm payment" : "Payment incomplete"}
+        </h3>
         {timeRemainingSeconds !== null && (
           <span
+            aria-label={`Quote expires in: ${Math.floor(timeRemainingSeconds / 60)}:${(timeRemainingSeconds % 60).toString().padStart(2, "0")}`}
+            title="Quote expires in"
             style={{
               fontSize: "0.8125rem",
               fontFamily: "monospace",
               color: timeRemainingSeconds < 30 ? "#b91c1c" : "#64748b",
             }}
           >
-            Quote expires in: {Math.floor(timeRemainingSeconds / 60)}:
+            {Math.floor(timeRemainingSeconds / 60)}:
             {(timeRemainingSeconds % 60).toString().padStart(2, "0")}
           </span>
         )}
       </div>
-
-      <h3 id="payer-payment-modal-title">
-        {stage === "idle" ? "Confirm payment parameters" : "Payment incomplete"}
-      </h3>
 
       {loadingRoutes ? (
         <p className="wallet-description">Checking USDC payment routes…</p>
@@ -940,7 +940,7 @@ export function LivePaymentFlow({
       ) : routes.length > 0 && selectedRoute ? (
         <>
           {routes.length > 1 && stage === "idle" && (
-            <div style={{ marginBottom: "1rem" }}>
+            <div style={{ marginBottom: "0.5rem" }}>
               <label style={{ fontSize: "0.75rem", textTransform: "uppercase", color: "#64748b", display: "block", marginBottom: "0.25rem" }}>
                 Select routing path
               </label>
@@ -973,59 +973,34 @@ export function LivePaymentFlow({
 
           <dl>
             <div>
-              <dt>Invoice reference</dt>
+              <dt>Invoice</dt>
               <dd>{invoiceNumber}</dd>
             </div>
             <div>
-              <dt>Invoice amount</dt>
+              <dt>Amount</dt>
               <dd>{formatMoney(amountMinor, currency)}</dd>
             </div>
             <div>
-              <dt>Routing engine</dt>
-              <dd>
-                <strong>{selectedRoute.providerLabel}</strong>
-              </dd>
-            </div>
-            <div>
-              <dt>You pay (source)</dt>
+              <dt>You pay</dt>
               <dd>
                 {circleQuote ? circleQuote.totalDebit : formatBaseUnits(BigInt(selectedRoute.requestedAmount || "0").toString(), selectedRoute.sourceDecimals, { fallback: "0" })}{" "}
                 {selectedRoute.sourceSymbol} on {getWalletNetwork(selectedRoute.sourceNetwork)?.label ?? selectedRoute.sourceNetwork}
               </dd>
             </div>
-            {!circleQuote && selectedRoute.provider === "circle_cctp" && <>
-              <div><dt>Circle fees total</dt><dd>{typeof selectedRoute.quoteSnapshot.feeTotal === "string" ? selectedRoute.quoteSnapshot.feeTotal : "Unavailable"} USDC</dd></div>
-              <div><dt>Expected received</dt><dd>{formatBaseUnits(selectedRoute.expectedReceivedAmount, selectedRoute.destinationDecimals, { fallback: "Unavailable" })} {selectedRoute.destinationSymbol}</dd></div>
-            </>}
-            {circleQuote && <>
-              {circleQuote.feeItems.length > 0 ? circleQuote.feeItems.map((fee, index) => (
-                <div key={`${fee.type}-${index}`}><dt>Circle fee · {fee.type}</dt><dd>{fee.amount} USDC</dd></div>
-              )) : (
-                <div><dt>Circle fees total</dt><dd>{circleQuote.feeTotal} USDC</dd></div>
-              )}
-              <div><dt>Quote expires</dt><dd>{new Date(circleQuote.expiresAt).toLocaleString()}</dd></div>
-              <div><dt>Estimated {getWalletNetwork(selectedRoute.sourceNetwork)?.label ?? selectedRoute.sourceNetwork} gas</dt><dd>{formatEther(BigInt(circleQuote.gasWei))} {evmWalletChains.find((chain) => chain.id === getWalletNetwork(selectedRoute.sourceNetwork)?.chainId)?.nativeCurrency.symbol ?? "native token"}</dd></div>
-            </>}
-            {circleQuote ? <>
+            {(selectedRoute.provider === "circle_cctp" || circleQuote) && (
               <div>
-                <dt>Expected received</dt>
-                <dd>{circleQuote.amountReceived} {selectedRoute.destinationSymbol} on {getWalletNetwork(selectedRoute.destinationNetwork)?.label ?? selectedRoute.destinationNetwork}</dd>
-              </div>
-              <div>
-                <dt>Minimum received</dt>
-                <dd>{formatBaseUnits(BigInt(selectedRoute.minReceivedAmount || "0").toString(), selectedRoute.destinationDecimals, { fallback: "0" })} {selectedRoute.destinationSymbol} on {getWalletNetwork(selectedRoute.destinationNetwork)?.label ?? selectedRoute.destinationNetwork}</dd>
-              </div>
-            </> : (
-              <div>
-                <dt>Minimum received</dt>
-                <dd>{formatBaseUnits(BigInt(selectedRoute.minReceivedAmount || "0").toString(), selectedRoute.destinationDecimals, { fallback: "0" })} {selectedRoute.destinationSymbol} on {getWalletNetwork(selectedRoute.destinationNetwork)?.label ?? selectedRoute.destinationNetwork}</dd>
+                <dt>Fee</dt>
+                <dd>
+                  {circleQuote ? circleQuote.feeTotal : typeof selectedRoute.quoteSnapshot.feeTotal === "string" ? selectedRoute.quoteSnapshot.feeTotal : "Unavailable"} USDC
+                  {circleQuote && <span> + {formatEther(BigInt(circleQuote.gasWei))} {evmWalletChains.find((chain) => chain.id === getWalletNetwork(selectedRoute.sourceNetwork)?.chainId)?.nativeCurrency.symbol ?? "native token"} estimated gas</span>}
+                </dd>
               </div>
             )}
-            {!circleQuote && <div><dt>Network fees</dt><dd>{selectedRoute.fees.networkFeeEstimate}</dd></div>}
             <div>
-              <dt>Recipient settlement</dt>
+              <dt>Recipient</dt>
               <dd>
-                <code style={{ fontSize: "0.8125rem", overflowWrap: "anywhere" }}>{selectedRoute.recipientAddress}</code>
+                <code style={{ fontSize: "0.8125rem", overflowWrap: "anywhere" }}>{shortenHex(selectedRoute.recipientAddress, { prefix: 8, suffix: 6 })}</code>{" "}
+                on {getWalletNetwork(selectedRoute.destinationNetwork)?.label ?? selectedRoute.destinationNetwork}
               </dd>
             </div>
             {approvalTxHash && (
@@ -1045,17 +1020,6 @@ export function LivePaymentFlow({
               </div>
             )}
           </dl>
-
-          {selectedRoute.provider === "circle_direct" && (
-            <p className="wallet-description">Direct payment. Same network — no bridge required. Bridge: Not required. Network gas is paid separately and shown by your wallet before signing.</p>
-          )}
-          {selectedRoute.provider === "circle_cctp" && (
-            <div className="wallet-execution-steps" aria-label="Circle payment authorization steps">
-              <p><strong>Step 1: USDC approval.</strong> Your wallet may ask you to approve USDC for Circle to use.</p>
-              <p><strong>Step 2: CCTP burn authorization.</strong> Review the Circle cross-chain burn request in your wallet before signing.</p>
-              <p>A broadcast CCTP burn cannot simply be cancelled. NODUS checks the source burn and destination settlement before marking this invoice paid.</p>
-            </div>
-          )}
 
           {statusMessage && (
             <p className="wallet-inline-status" style={{ margin: "0.75rem 0", color: "#1e293b" }}>

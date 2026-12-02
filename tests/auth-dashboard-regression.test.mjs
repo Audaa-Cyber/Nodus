@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { NextRequest, NextResponse } from "next/server.js";
 import { loadTypeScript } from "./load-typescript.mjs";
+import ts from "typescript";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -57,11 +58,70 @@ test("dashboard layout keeps the dashboard free of a second background animation
   assert.doesNotMatch(layout, /requestAnimationFrame|renderDotMatrix|dotMatrixCanvas/, "dashboard layout does not add a second background effect");
 });
 
-test("login page background is static and has no canvas animation loop", async () => {
+test("login canvas stays decorative and respects reduced motion, visibility, and effect cleanup", async () => {
   const login = await read("../src/components/executive-login-card.tsx");
   const styles = await read("../src/app/globals.css");
 
-  assert.doesNotMatch(login, /dotMatrixCanvas|renderDotMatrix|requestAnimationFrame\(renderDotMatrix\)/, "login no longer paints a dot-matrix canvas");
+  assert.match(login, /<canvas[^>]*id="dotMatrixCanvas"[^>]*aria-hidden="true"/);
+  const canvasRule = styles.match(/\.login-executive-page #dotMatrixCanvas\s*\{[^}]*\}/s)?.[0] ?? "";
+  assert.match(canvasRule, /position:\s*fixed/);
+  assert.match(canvasRule, /pointer-events:\s*none/);
+  const ast = ts.createSourceFile("login.tsx", login, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let effect;
+  function findEffect(node) {
+    if (ts.isCallExpression(node) && node.expression.getText(ast) === "useEffect" && node.arguments[0]?.getText(ast).includes("const dotCanvas = dotCanvasRef.current")) effect = node.arguments[0];
+    ts.forEachChild(node, findEffect);
+  }
+  findEffect(ast);
+  assert.ok(effect, "canvas effect exists");
+  const body = ts.transpileModule(`return (${effect.getText(ast)})();`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+  for (const reducedMotion of [false, true]) {
+    const frames = new Map();
+    const windowListeners = new Map();
+    const documentListeners = new Map();
+    let frameId = 0;
+    let draws = 0;
+    const canvas = { getContext: () => ({ setTransform() {}, clearRect() { draws++; }, beginPath() {}, arc() {}, fill() {} }) };
+    const window = {
+      innerWidth: 56, innerHeight: 56, devicePixelRatio: 1,
+      matchMedia: () => ({ matches: reducedMotion }),
+      addEventListener: (event, callback) => windowListeners.set(event, callback),
+      removeEventListener: event => windowListeners.delete(event),
+    };
+    const document = {
+      hidden: false, documentElement: { getAttribute: () => null },
+      addEventListener: (event, callback) => documentListeners.set(event, callback),
+      removeEventListener: event => documentListeners.delete(event),
+    };
+    const requestAnimationFrame = callback => { const id = ++frameId; frames.set(id, callback); return id; };
+    const cancelAnimationFrame = id => frames.delete(id);
+    const cleanup = new Function("dotCanvasRef", "window", "document", "requestAnimationFrame", "cancelAnimationFrame", body)(
+      { current: canvas }, window, document, requestAnimationFrame, cancelAnimationFrame,
+    );
+    assert.equal(frames.size, reducedMotion ? 0 : 1);
+    if (reducedMotion) {
+      assert.equal(draws, 1, "reduced motion draws a static background");
+      windowListeners.get("resize")();
+      assert.equal(draws, 2);
+      assert.equal(frames.size, 0);
+    } else {
+      const [id, callback] = [...frames][0];
+      frames.delete(id);
+      callback(16);
+      assert.equal(draws, 1);
+      assert.equal(frames.size, 1, "normal motion schedules one next frame");
+    }
+    document.hidden = true;
+    documentListeners.get("visibilitychange")();
+    assert.equal(frames.size, 0, "hidden tabs stop animation");
+    document.hidden = false;
+    documentListeners.get("visibilitychange")();
+    assert.equal(frames.size, reducedMotion ? 0 : 1);
+    cleanup();
+    assert.equal(frames.size, 0);
+    assert.equal(windowListeners.size, 0);
+    assert.equal(documentListeners.size, 0);
+  }
   assert.doesNotMatch(login, /ambient-orb/, "login no longer renders blurred ambient orbs");
   assert.match(login, /className="login-executive-page bg-grid/, "login keeps the static grid background");
   assert.doesNotMatch(styles, /\.login-executive-page \.ambient-orb/, "login orb styles are removed");

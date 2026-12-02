@@ -116,7 +116,7 @@ export default async function PublicInvoicePage({ params }: { params: Promise<{ 
     lineItems: items, subtotalMinor, taxRateBps: invoice.tax_rate_bps, discountMinor: invoice.discount_minor, sellerDetails,
   } : null;
 
-  return <PayerInvoiceFrame checkout={checkout} isPaid={status === "paid"} shareToken={token} paidAt={paidReceipt?.issued_at ?? null}>
+  return <PayerInvoiceFrame checkout={checkout} isPaid={status === "paid"} shareToken={token} paidAt={paidReceipt?.issued_at ?? null} invoiceNumber={invoice.invoice_number} reviewUrl={sellerDetails.reviewUrl}>
     <PayerInvoiceSheet
       invoiceNumber={invoice.invoice_number} status={status} businessName={sellerName} logoUrl={sellerLogo}
       email={sellerEmail} phone={sellerPhone} address={sellerAddress} taxId={sellerTaxId}

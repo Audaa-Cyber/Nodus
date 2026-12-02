@@ -5,7 +5,7 @@ import test from "node:test";
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const readDir = (path) => readdir(new URL(path, import.meta.url));
 
-test("payer receipt actions and stamp render immediately without a stepped height gate", async () => {
+test("payer receipt controls remain available while a measured CSS feed replaces the entrance slide", async () => {
   const frame = await read("../src/components/payer-invoice-frame.tsx");
   const css = await read("../src/components/designs/payer.css");
 
@@ -24,7 +24,19 @@ test("payer receipt actions and stamp render immediately without a stepped heigh
   assert.match(paperWindow[0], /height: auto/);
   assert.match(paperWindow[0], /position: relative/);
 
-  assert.match(css, /\.receipt-paper-capture \{[^}]*animation: receipt-feed/);
+  assert.match(frame, /setFeedHeight\(paper\.scrollHeight \+ 14\)/);
+  assert.match(frame, /window\.requestAnimationFrame/);
+  assert.match(frame, /setFeedPhase\("idle"\), 2800/);
+  assert.match(frame, /setPrintRun\(\(run\) => run \+ 1\)/);
+  assert.match(css, /\.receipt-paper-window\.feed-reset \{[^}]*height: 0/);
+  assert.match(css, /\.feed-reset \.receipt-paper-capture \{[^}]*translateY\(-100%\)/);
+  assert.match(css, /\.receipt-paper-window\.printing \{[^}]*transition: height 2\.6s cubic-bezier\(0\.25, 0\.8, 0\.25, 1\)/);
+  assert.match(css, /\.printing \.receipt-paper-capture \{[^}]*transition: transform 2\.6s cubic-bezier\(0\.25, 0\.8, 0\.25, 1\)/);
+  assert.match(css, /\.receipt-printer-slot\.printing \{[^}]*slotVibrate 0\.07s linear infinite/);
+  assert.match(css, /stampIn 0\.5s cubic-bezier\(0\.34, 1\.56, 0\.64, 1\) 1\.9s forwards/);
+  assert.match(css, /paperFall 0\.85s cubic-bezier\(0\.4, 0, 0\.6, 1\) forwards/);
+  assert.match(css, /@keyframes paperFall[^\n]*translateY\(420px\) rotate\(8deg\)/);
+  assert.doesNotMatch(css, /animation: receipt-feed/);
 });
 
 test("homepage marketing content is server-rendered with narrow client islands", async () => {

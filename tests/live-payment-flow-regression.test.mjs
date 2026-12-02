@@ -2,9 +2,47 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { formatEther } from "viem";
+import { loadTypeScript } from "./load-typescript.mjs";
 
 const flow = await readFile(new URL("../src/components/wallet/live-payment-flow.tsx", import.meta.url), "utf8");
 const styles = await readFile(new URL("../src/app/globals.css", import.meta.url), "utf8");
+const { formatMoney, formatBaseUnits } = loadTypeScript("src/lib/invoices.ts");
+const { shortenHex, getWalletNetwork, evmWalletChains } = loadTypeScript("src/lib/wallet/networks.ts");
+const route = {
+  id: "cross-chain", provider: "circle_cctp", providerLabel: "Circle CCTP",
+  requestedAmount: "10000000", sourceDecimals: 6, sourceSymbol: "USDC", sourceNetwork: "base-sepolia",
+  destinationNetwork: "arbitrum-sepolia", recipientAddress: "0x1234567890123456789012345678901234567890",
+  quoteSnapshot: { feeTotal: "0.01" },
+};
+
+// Render the production review JSX without running wallet/network effects.
+const flowAst = ts.createSourceFile("flow.tsx", flow, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+let reviewMarkup;
+function findReview(node) {
+  if (ts.isJsxElement(node) && node.openingElement.attributes.properties.some(attribute =>
+    ts.isJsxAttribute(attribute) && attribute.name.getText(flowAst) === "className" &&
+    attribute.initializer?.text === "payer-route-review")) reviewMarkup = node.getText(flowAst);
+  ts.forEachChild(node, findReview);
+}
+findReview(flowAst);
+assert.ok(reviewMarkup, "payment review exists");
+const compiledReview = ts.transpileModule(`return (${reviewMarkup});`, { compilerOptions: { jsx: ts.JsxEmit.React } }).outputText;
+function renderReview(overrides = {}) {
+  const context = {
+    stage: "idle", timeRemainingSeconds: 90, loadingRoutes: false, routesError: "",
+    routes: [route], selectedRoute: route, selectedRouteIndex: 0,
+    invoiceNumber: "INV-42", amountMinor: 1000, currency: "USD", circleQuote: null,
+    approvalTxHash: null, depositTxHash: null, statusMessage: "", recoveryRequired: false,
+    sourceTransactionReferenceMissing: false, attemptId: null, destinationReceipts: [], flowError: "",
+    busy: false, actionLabel: "Approve & Pay", formatMoney, formatBaseUnits, formatEther,
+    shortenHex, getWalletNetwork, evmWalletChains, ...overrides,
+  };
+  return renderToStaticMarkup(new Function("React", ...Object.keys(context), compiledReview)(React, ...Object.values(context)));
+}
+const fields = html => [...html.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]);
 
 test("expired quotes are cleared, route discovery refreshes once per stale route, and the payer can request a new quote", () => {
   assert.match(flow, /if \(!Number\.isFinite\(expiresAt\) \|\| expiresAt <= Date\.now\(\)\) \{[\s\S]*?setCircleQuote\(null\);[\s\S]*?lastExpiredRouteRefresh\.current === expiredRouteKey[\s\S]*?await fetchRoutes\(\);/);
@@ -29,19 +67,40 @@ test("Circle source-fee SDK capability is checked before reserving an attempt", 
   assert.match(flow, /Circle App Kit .* source-fee support is not loaded[\s\S]*No payment attempt was reserved/);
 });
 
-test("Circle authorization explains approval, burn authorization, and the limits of cancellation", () => {
-  assert.match(flow, /Step 1: USDC approval/);
-  assert.match(flow, /Step 2: CCTP burn authorization/);
-  assert.match(flow, /A broadcast CCTP burn cannot simply be cancelled/);
-  assert.match(styles, /\.wallet-execution-steps/);
+test("payment review keeps a compact title, countdown, and essential fields without execution paragraphs", () => {
+  for (const provider of ["circle_direct", "circle_cctp"]) {
+    const html = renderReview({ selectedRoute: { ...route, provider } });
+    assert.deepEqual(fields(html), provider === "circle_direct"
+      ? ["Invoice", "Amount", "You pay", "Recipient"]
+      : ["Invoice", "Amount", "You pay", "Fee", "Recipient"]);
+    assert.equal((html.match(/<h3\b/g) ?? []).length, 1);
+    assert.match(html, />Confirm payment<\/h3>/);
+    assert.match(html, /Quote expires in: 1:30/);
+    assert.match(html, /INV-42/);
+    assert.ok(html.includes(formatMoney(1000, "USD")));
+    assert.match(html, /10 USDC on Base Sepolia/);
+    assert.ok(html.includes(shortenHex(route.recipientAddress, { prefix: 8, suffix: 6 })));
+    assert.ok(html.includes(getWalletNetwork(route.destinationNetwork).label));
+    assert.ok(!html.includes(route.recipientAddress));
+    assert.match(html, /<button[^>]*class="cta"[^>]*>Approve &amp; Pay<\/button>/);
+    assert.doesNotMatch(html, /LIVE ROUTE EXECUTION|wallet-execution-steps|Step 1:|Step 2:|Direct payment\. Same network|Routing engine|Expected received|Minimum received|Network fees/);
+  }
+  const submitted = renderReview({ approvalTxHash: "0x" + "a".repeat(64), depositTxHash: "0x" + "b".repeat(64) });
+  assert.deepEqual(fields(submitted).slice(-2), ["USDC approval", "Source burn"]);
 });
 
-test("Circle fee disclosure avoids a duplicated total and separates expected from minimum receipt", () => {
-  assert.match(flow, /circleQuote\.feeItems\.length > 0 \? circleQuote\.feeItems\.map/);
-  assert.match(flow, /Circle fees total/);
-  assert.match(flow, /<dt>Expected received<\/dt>[\s\S]*?<dt>Minimum received<\/dt>/);
-  assert.doesNotMatch(flow, /Expected \/ minimum received/);
-  assert.match(flow, /!circleQuote && <div><dt>Network fees<\/dt>/);
+test("payment review shows one cross-chain fee total and adds estimated gas only with a Circle quote", () => {
+  const beforeQuote = renderReview();
+  assert.match(beforeQuote, /<dt>Fee<\/dt><dd>0\.01 USDC<\/dd>/);
+  assert.doesNotMatch(beforeQuote, /estimated gas/);
+  const circleQuote = { totalDebit: "10.02", feeTotal: "0.02", gasWei: "123456000000000" };
+  const quoted = renderReview({ circleQuote });
+  assert.equal(fields(quoted).filter(field => field === "Fee").length, 1);
+  assert.match(quoted, /10\.02 USDC on Base Sepolia/);
+  assert.match(quoted, /<dt>Fee<\/dt><dd>0\.02 USDC<span> \+ 0\.000123456 ETH estimated gas<\/span><\/dd>/);
+  assert.equal(fields(quoted).length, 5);
+  assert.doesNotMatch(renderReview({ selectedRoute: { ...route, provider: "circle_direct" } }), /<dt>Fee<\/dt>|estimated gas/);
+  assert.ok(fields(renderReview({ selectedRoute: { ...route, provider: "circle_direct" }, circleQuote })).includes("Fee"));
 });
 
 test("recovery automatically verifies the saved source hash without asking the payer to paste it", () => {
@@ -93,7 +152,9 @@ test("Circle checkout uses the server quote and estimates source gas for the sel
   assert.throws(() => check(10n, 10n, 19n, 20n, network, chain), /Insufficient Base Sepolia ETH/);
   assert.doesNotMatch(flow, /estimate\.gasFees\.filter/);
   assert.doesNotMatch(flow, /kit\.estimateBridge/);
-  assert.match(flow, /Estimated \{getWalletNetwork\(selectedRoute\.sourceNetwork\)/);
+  const quoted = renderReview({ circleQuote: { totalDebit: "10.02", feeTotal: "0.02", gasWei: "1000000000000000" } });
+  assert.match(quoted, /0\.001 ETH estimated gas/);
+  assert.doesNotMatch(renderReview(), /estimated gas/);
 });
 
 test("Circle quote expiry metadata survives checkout preparation and reaches attempt validation", () => {

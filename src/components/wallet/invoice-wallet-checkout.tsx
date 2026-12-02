@@ -295,7 +295,6 @@ function InvoiceWalletCheckoutContent({
     if (locked) setOptionsOpen(false);
   }, []);
   useEffect(() => { if (storedAttemptSettled) onSettled?.(); }, [storedAttemptSettled, onSettled]);
-  useEffect(() => { if (autoOpen) setOptionsOpen(true); }, [autoOpen]);
   useEffect(() => {
     if (!optionsOpen || executionBusy) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -390,6 +389,14 @@ function InvoiceWalletCheckoutContent({
     liveQuotesEnabled && activeMode === "live" && activeConnection.address && selectedAsset && selectedWalletMatches
   ));
   useEffect(() => {
+    if (!autoOpen || loadingCapabilities || loadingAssets) return;
+    if (canRunLiveFlow) {
+      setOptionsOpen(false);
+      return;
+    }
+    setOptionsOpen(true);
+  }, [autoOpen, canRunLiveFlow, loadingAssets, loadingCapabilities]);
+  useEffect(() => {
     if (canRunLiveFlow) {
       setOptionsOpen(false);
       setReviewRequest((request) => request + 1);
@@ -401,14 +408,16 @@ function InvoiceWalletCheckoutContent({
   const mockStage = attempt?.status ?? "idle";
 
   const dockDetails = <>
-    <div className="w"><span className="ic"><PayerIcon name="wallet" /></span><div><small>{isEvmConnected ? "Connected wallet" : "Wallet"}</small><span className="ad" title={evmAddress}>{evmAddress && isEvmConnected ? shortenHex(evmAddress, { prefix: 10, suffix: 6 }) : "Not connected"}</span></div></div>
-    <button className="net" type="button" disabled={executionBusy} onClick={() => { if (!executionBusy) setOptionsOpen(true); }} aria-label="Choose payment network"><i />{selectedSourceNetwork.label}</button>
-    <div><small style={{ display: "block", fontSize: 12, color: "var(--zinc)" }}>Available balance</small><span className="bal">{!isEvmConnected ? "—" : balanceError ? "Unavailable" : balancePending || typeof sourceBalance !== "bigint" ? "Loading…" : Number(formatUnits(sourceBalance, selectedAsset?.decimals ?? 6)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ` ${selectedAsset?.symbol ?? "USDC"}`}</span></div>
-    <button className="tg" type="button" disabled={executionBusy} onClick={() => {
-      if (executionBusy) return;
-      if (isEvmConnected) void disconnectAsync().catch(() => setFlowError("The wallet could not be disconnected. Try again in your wallet."));
-      else setOptionsOpen(true);
-    }}>{isEvmConnected ? "Disconnect" : "Connect wallet"}</button>
+    <div className="receipt-wallet-row">
+      <div className="w"><span className="ad" title={evmAddress}>{evmAddress && isEvmConnected ? shortenHex(evmAddress, { prefix: 6, suffix: 4 }) : "Not connected"}</span></div>
+      <button className="tg" type="button" disabled={executionBusy} onClick={() => {
+        if (executionBusy) return;
+        if (isEvmConnected) void disconnectAsync().catch(() => setFlowError("The wallet could not be disconnected. Try again in your wallet."));
+        else setOptionsOpen(true);
+      }}>{isEvmConnected ? "Disconnect" : "Connect"}</button>
+      <button className="net" type="button" disabled={executionBusy} onClick={() => { if (!executionBusy) setOptionsOpen(true); }} aria-label="Choose payment network"><i />{selectedSourceNetwork.label}</button>
+    </div>
+    <div className="receipt-wallet-balance"><small>Available balance</small><span className="bal">{!isEvmConnected ? "—" : balanceError ? "Unavailable" : balancePending || typeof sourceBalance !== "bigint" ? "Loading…" : Number(formatUnits(sourceBalance, selectedAsset?.decimals ?? 6)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ` ${selectedAsset?.symbol ?? "USDC"}`}</span></div>
   </>;
   return <>
     {canRunLiveFlow ? <LivePaymentFlow
@@ -421,7 +430,7 @@ function InvoiceWalletCheckoutContent({
         setStoredAttemptSettled(true);
         router.refresh();
       }}
-    /> : <section hidden={optionsOpen} className={`dock${isEvmConnected ? "" : " off"}`} aria-label="Payment console">
+    /> : <section hidden={optionsOpen} className={`dock receipt-wallet-dock${isEvmConnected ? "" : " off"}`} aria-label="Payment console">
       {dockDetails}
       <button className="cta" type="button" disabled={!payable} onClick={() => setOptionsOpen(true)}><PayerIcon name="lock" /><span>{!isEvmConnected ? "Pay now" : isUnsupportedEvmNetwork ? "Switch network to pay" : "Review checkout"}</span></button>
     </section>}

@@ -10,9 +10,9 @@ export const LazyInvoiceWalletCheckout = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="wallet-preparation">
-        <p className="wallet-network">Loading wallet settlement options…</p>
-      </div>
+      <button className="receipt-action-button receipt-pay-button" type="button" disabled aria-busy="true">
+        Loading checkout…
+      </button>
     ),
   }
 );
