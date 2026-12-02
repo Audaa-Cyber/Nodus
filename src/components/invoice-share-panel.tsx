@@ -29,15 +29,19 @@ function sanitizeUrl(targetUrl: string) {
 export default function InvoiceSharePanel({ invoiceId, invoiceNumber, shareState, expiresAt, canShare, initialUrl }: InvoiceSharePanelProps) {
   const router = useRouter();
   const [url, setUrl] = useState(() => resolveMerchantShareUrl(shareState, expiresAt, initialUrl));
+  const [activeShareState, setActiveShareState] = useState(shareState);
+  const [activeExpiresAt, setActiveExpiresAt] = useState(expiresAt);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [copied, setCopied] = useState(false);
   const memoryLink = useRef({ url: resolveMerchantShareUrl(shareState, expiresAt, initialUrl), expiresAt });
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const visibleUrl = isActiveMerchantShare(shareState, expiresAt) ? url : "";
+  const visibleUrl = isActiveMerchantShare(activeShareState, activeExpiresAt) ? url : "";
 
   useEffect(() => {
+    setActiveShareState(shareState);
+    setActiveExpiresAt(expiresAt);
     const storageKey = `nodus:invoice-qr:${invoiceId}`;
     let cached: unknown;
     try {
@@ -72,7 +76,14 @@ export default function InvoiceSharePanel({ invoiceId, invoiceNumber, shareState
       if (result.error) setError(result.error);
       else if (result.url && isActiveMerchantShare("active", result.expiresAt ?? null)) {
         const cleanUrl = sanitizeUrl(result.url);
-        memoryLink.current = { url: cleanUrl, expiresAt: result.expiresAt ?? null };
+        if (!cleanUrl) {
+          setError("The payment link was created, but its URL could not be displayed. Check the app URL configuration.");
+          return;
+        }
+        const nextExpiry = result.expiresAt ?? null;
+        memoryLink.current = { url: cleanUrl, expiresAt: nextExpiry };
+        setActiveShareState("active");
+        setActiveExpiresAt(nextExpiry);
         setUrl(cleanUrl);
         try { localStorage.setItem(`nodus:invoice-qr:${invoiceId}`, JSON.stringify({ url: cleanUrl, expiresAt: result.expiresAt })); } catch { /* The generated URL stays in memory when storage is unavailable. */ }
         router.refresh();
